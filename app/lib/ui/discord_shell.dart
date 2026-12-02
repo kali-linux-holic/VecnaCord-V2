@@ -147,7 +147,7 @@ class _DiscordShellState extends State<DiscordShell> {
                   UserScript(
                     source: buildDiscordInjection(widget.token),
                     injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                    forMainFrameOnly: false,
+                    forMainFrameOnly: true,
                   ),
                 ]),
                 onWebViewCreated: (controller) {
