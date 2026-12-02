@@ -51,6 +51,21 @@ flutter pub get
 flutter build windows --release
 ```
 
+## How to get your Discord token (PC)
+
+1. Open <https://discord.com/app> in Chrome/Edge and log in.
+2. Press `Ctrl + Shift + I` to open Developer Tools.
+3. Open the **Console** tab.
+4. Run:
+
+   ```js
+   localStorage.getItem("token")
+   ```
+
+5. Copy the value (without the surrounding quotes) and paste it into VecnaCord.
+
+If `localStorage` is undefined in the Console, use a trusted **Discord Token Login** browser extension or get the token from a PC where the Console method works. Never paste your token into a random website or share it with anyone.
+
 ## How token login works
 
 At document start, the app writes the token into Discord's `localStorage` using the same `token` key the web client uses, then Discord loads `/channels/@me`. The token is stored on-device in Android Keystore / Windows Credential Manager through `flutter_secure_storage`.
@@ -97,6 +112,7 @@ deploy/android/          Android manifest with mic/internet permissions
 ## Notes
 
 - Windows build needs WebView2 Runtime. It is preinstalled on Windows 10/11; if missing, install the Evergreen WebView2 Runtime from Microsoft.
+- On Windows, allow microphone access for desktop apps: **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 - The Windows exe is unsigned, so SmartScreen may warn. Builds from GitHub Actions are reproducible from this source.
 - Android release APKs are signed with the CI debug keystore. Uninstall the old app before installing a new build if Android complains about signatures.
 - This project does not include a Discord bot, server, database, or admin panel. Everything runs locally through Discord's own web client.

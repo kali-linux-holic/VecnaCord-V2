@@ -237,6 +237,18 @@ const String _script = r'''
   // "Voice" slider can boost incoming audio above 100%.
   function hookRemoteAudio(el, out) {
     if (!el || el.__vecnaAudioHooked) return;
+
+    // Only hook real voice streams. Hooking a normal cross-origin <audio>
+    // (notification sounds, music) through WebAudio can silence it.
+    var stream = null;
+    try { stream = el.srcObject; } catch (e) {}
+    var isVoiceStream = false;
+    try {
+      isVoiceStream = !!(stream && (stream instanceof MediaStream ||
+        (stream.getAudioTracks && stream.getAudioTracks().length > 0)));
+    } catch (e) {}
+    if (!isVoiceStream) return;
+
     try {
       var ctx = getCtx();
       if (!ctx) return;
@@ -250,6 +262,7 @@ const String _script = r'''
     } catch (e) {
       // Fallback: standard volume (max 100%).
       try { el.volume = Math.min(1, out); } catch (e2) {}
+      el.__vecnaAudioHooked = 'fallback';
     }
   }
 

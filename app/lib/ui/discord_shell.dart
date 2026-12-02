@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -99,7 +100,12 @@ class _DiscordShellState extends State<DiscordShell> {
       await web.goBack();
       return;
     }
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    if (Platform.isAndroid) {
+      await SystemNavigator.pop();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   @override
