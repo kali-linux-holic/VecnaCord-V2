@@ -123,7 +123,6 @@ class _DiscordShellState extends State<DiscordShell> {
       },
       child: Scaffold(
         body: SafeArea(
-          top: false,
           child: Stack(
             children: [
               InAppWebView(
