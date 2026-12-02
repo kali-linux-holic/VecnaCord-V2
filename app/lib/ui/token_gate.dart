@@ -38,7 +38,16 @@ class _TokenGateState extends State<TokenGate> {
       _busy = true;
       _error = null;
     });
-    await widget.onToken(token);
+    try {
+      await widget.onToken(token);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Token save nahi hua: $e';
+      });
+      return;
+    }
     if (!mounted) return;
     setState(() => _busy = false);
   }

@@ -34,3 +34,6 @@ app/.dart_tool/
 Thumbs.db
 .DS_Store
 desktop.ini
+
+# Local downloaded artifacts
+dist/

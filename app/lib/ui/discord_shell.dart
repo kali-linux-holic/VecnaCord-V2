@@ -104,6 +104,11 @@ class _DiscordShellState extends State<DiscordShell> {
 
   @override
   Widget build(BuildContext context) {
+    final androidUserAgent = Platform.isAndroid
+        ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
+            '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
+        : null;
+
     return PopScope(
       canPop: false,
       onPopInvoked: (didPop) {
@@ -130,6 +135,7 @@ class _DiscordShellState extends State<DiscordShell> {
                   allowContentAccess: false,
                   thirdPartyCookiesEnabled: true,
                   sharedCookiesEnabled: true,
+                  userAgent: androidUserAgent,
                 ),
                 initialUserScripts: UnmodifiableListView<UserScript>([
                   UserScript(
