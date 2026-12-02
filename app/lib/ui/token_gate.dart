@@ -60,6 +60,39 @@ class _TokenGateState extends State<TokenGate> {
     setState(() => _error = null);
   }
 
+  void _showTokenHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: vecnaSurface,
+        title: const Text('Discord token kaise milega?'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '1. PC browser me discord.com/app kholo aur apne account me login karo.\n\n'
+            '2. Ctrl + Shift + I dabao (Developer Tools).\n\n'
+            '3. Console tab kholo aur ye chalao:\n'
+            '   localStorage.getItem("token")\n\n'
+            '4. Jo token dikhe, use copy karke VecnaCord me paste karo.\n\n'
+            'Agar localStorage undefined aaye, to browser me Discord Token Login '
+            'extension use kar sakte ho, ya kisi trusted PC se token le sakte ho.\n\n'
+            '⚠️ Token apne password jaisa hota hai. Kisi ko mat dena.',
+            style: TextStyle(
+              color: vecnaText,
+              height: 1.5,
+              fontSize: 13.5,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Samajh gaya'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -158,6 +191,16 @@ class _TokenGateState extends State<TokenGate> {
                     ],
                   ),
                   const SizedBox(height: 20),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _showTokenHelp,
+                      icon: const Icon(Icons.help_outline_rounded, size: 18),
+                      label: const Text('Token kaise milega?'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: vecnaMuted,
+                      ),
+                    ),
+                  ),
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
