@@ -36,7 +36,9 @@ const String _script = r'''
     try {
       var frame = document.createElement('iframe');
       frame.style.display = 'none';
-      (document.documentElement || document.body).appendChild(frame);
+      var parent = document.body || document.documentElement;
+      if (!parent) return false;
+      parent.appendChild(frame);
       var ok = false;
       try {
         frame.contentWindow.localStorage.setItem('token', JSON.stringify(TOKEN));
@@ -389,7 +391,7 @@ const String _script = r'''
     html += '</section>';
 
     root.innerHTML = html;
-    document.documentElement.appendChild(root);
+    (document.body || document.documentElement).appendChild(root);
     panelEl = document.getElementById('vecna-loud-panel');
 
     var fab = document.getElementById('vecna-loud-fab');

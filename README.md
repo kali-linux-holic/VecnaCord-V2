@@ -68,7 +68,7 @@ If `localStorage` is undefined in the Console, use a trusted **Discord Token Log
 
 ## How token login works
 
-At document start, the app writes the token into Discord's `localStorage` using the same `token` key the web client uses, then Discord loads `/channels/@me`. The token is stored on-device in Android Keystore / Windows Credential Manager through `flutter_secure_storage`.
+At document start, the app writes the token into Discord's `localStorage` using the same `token` key the web client uses, then Discord loads `/channels/@me`. The token is stored on-device through `flutter_secure_storage`: Android Keystore-backed encryption on Android, and a DPAPI-encrypted file on Windows.
 
 If Discord shows the login page after a token login attempt, the token is invalid or expired. Open the loud panel → **Logout**, then paste a fresh token.
 

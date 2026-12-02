@@ -3,7 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Stores the Discord user token on-device using the platform secure store.
 ///
 /// Android: Android Keystore backed encryption.
-/// Windows: Windows Credential Manager.
+/// Windows: DPAPI-encrypted file in the app support directory.
 class TokenStore {
   static const String _key = 'vecnacord_discord_token';
 
