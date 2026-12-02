@@ -1,0 +1,36 @@
+# Flutter/Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+app/android/.gradle/
+app/android/local.properties
+app/android/key.properties
+app/android/app/release/
+app/windows/flutter/ephemeral/
+app/windows/runner/Debug/
+app/windows/runner/Release/
+app/build/
+app/.dart_tool/
+
+# Build artifacts
+*.apk
+*.aab
+*.exe
+*.msix
+*.zip
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VecnaCord</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "gg sans", "Segoe UI", Roboto, Arial, sans-serif;
+      background: radial-gradient(900px 500px at 20% 0%, #2b2f6b 0%, #1e1f22 55%, #111214 100%);
+      color: #f2f3f5;
+    }
+    .card {
+      width: min(92vw, 460px);
+      padding: 30px;
+      border-radius: 18px;
+      background: rgba(43, 45, 49, 0.92);
+      border: 1px solid #3a3d44;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.55);
+    }
+    .logo {
+      width: 76px; height: 76px; border-radius: 22px;
+      display: grid; place-items: center;
+      background: linear-gradient(145deg, #7c8aff, #5865f2 55%, #4752c4);
+      font-size: 38px; margin-bottom: 18px;
+      box-shadow: 0 12px 30px rgba(88,101,242,0.35);
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.5px; }
+    p { margin: 0 0 20px; color: #b5bac1; line-height: 1.5; font-size: 14px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: #dbdee1; margin-bottom: 8px; }
+    input {
+      width: 100%; padding: 14px 15px; border-radius: 10px;
+      border: 1px solid #3a3d44; background: #1e1f22; color: #f2f3f5;
+      font-size: 14px; outline: none;
+    }
+    input:focus { border-color: #5865f2; box-shadow: 0 0 0 3px rgba(88,101,242,0.2); }
+    button {
+      width: 100%; margin-top: 14px; padding: 14px 16px; border: 0;
+      border-radius: 10px; background: #5865f2; color: #fff;
+      font-size: 15px; font-weight: 800; cursor: pointer;
+    }
+    button:hover { background: #4752c4; }
+    .note { margin-top: 18px; font-size: 12px; color: #8a8f98; line-height: 1.5; }
+    .warn { color: #f0b232; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo">💬</div>
+    <h1>VecnaCord</h1>
+    <p>Discord web app with a token login and a real voice loudness panel. This local helper page is only used during development.</p>
+    <label for="token">Discord user token</label>
+    <input id="token" type="password" placeholder="MTQ... .G... .xxxxx" autocomplete="off" spellcheck="false" />
+    <button id="go">Login with token</button>
+    <p class="note">
+      The token is stored in this browser's localStorage and sent only to discord.com.
+      <span class="warn">Never share your token.</span>
+    </p>
+  </main>
+  <script>
+    const input = document.getElementById('token');
+    document.getElementById('go').addEventListener('click', () => {
+      const token = input.value.trim();
+      if (!token) return;
+      localStorage.setItem('token', JSON.stringify(token));
+      location.href = 'https://discord.com/channels/@me';
+    });
+  </script>
+</body>
+</html>

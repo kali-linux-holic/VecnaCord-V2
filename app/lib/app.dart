@@ -1,0 +1,88 @@
+import 'package:flutter/material.dart';
+
+import 'services/token_store.dart';
+import 'theme.dart';
+import 'ui/discord_shell.dart';
+import 'ui/token_gate.dart';
+
+class VecnaCordApp extends StatefulWidget {
+  const VecnaCordApp({super.key});
+
+  @override
+  State<VecnaCordApp> createState() => _VecnaCordAppState();
+}
+
+class _VecnaCordAppState extends State<VecnaCordApp> {
+  final TokenStore _store = TokenStore();
+
+  String? _token;
+  bool _booting = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreToken();
+  }
+
+  Future<void> _restoreToken() async {
+    String? token;
+    try {
+      token = await _store.read();
+    } catch (_) {
+      token = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _token = token;
+      _booting = false;
+    });
+  }
+
+  Future<void> _login(String token) async {
+    await _store.write(token);
+    if (!mounted) return;
+    setState(() => _token = token);
+  }
+
+  Future<void> _logout() async {
+    try {
+      await _store.clear();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _token = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'VecnaCord',
+      debugShowCheckedModeBanner: false,
+      theme: vecnaTheme(),
+      home: _booting
+          ? const _BootScreen()
+          : (_token == null || _token!.isEmpty
+              ? TokenGate(onToken: _login)
+              : DiscordShell(
+                  token: _token!,
+                  onLogout: _logout,
+                )),
+    );
+  }
+}
+
+class _BootScreen extends StatelessWidget {
+  const _BootScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: CircularProgressIndicator(strokeWidth: 3),
+        ),
+      ),
+    );
+  }
+}
