@@ -1,9 +1,11 @@
 # VecnaCord
 
-Discord client for **Android (.apk)** and **Windows (.exe)** that runs the real Discord web app inside a native WebView.
+Discord client for **Android (.apk)** and **Windows (.exe)**.
 
+- **Android:** native phone-style UI — bottom tabs for **Servers / Messages / You**, native server list, channel list, DM list and chat. Messages are read and sent through Discord's real API, so they sync with your account instantly.
+- **Android voice / advanced features:** tap a voice channel or **Open full Discord** to use the real Discord web client inside the app (reactions, replies, threads, voice). The **Vecna Loud** panel is injected there too.
+- **Windows:** full real Discord web app inside a native WebView — exact desktop Discord UI and real actions.
 - Token login: paste your Discord user token once.
-- Real Discord UI and real actions: servers, channels, DMs, messages, reactions, voice — everything is the actual Discord web client.
 - Built-in **Vecna Loud** panel: opens when you join a voice channel.
   - Mic boost (50% → 400%)
   - Bass shelf
@@ -74,7 +76,7 @@ If Discord shows the login page after a token login attempt, the token is invali
 
 ## Logout behavior
 
-Logging out from VecnaCord is **local only**. Use the **Logout** button in the Vecna Loud panel, or Discord's own **Log Out** button inside the app — both are routed to VecnaCord's safe logout:
+Logging out from VecnaCord is **local only**. Use the **You → Logout** button in the Android app, the **Logout** button in the Vecna Loud panel, or Discord's own **Log Out** button inside the app — all are routed to VecnaCord's safe logout:
 
 - Only VecnaCord's saved token and WebView session are cleared.
 - Discord's `/auth/logout` API is **not** called, so your original account stays logged in on the official Discord app/website.
@@ -105,14 +107,24 @@ The settings are saved in Discord's `localStorage` under `vecna_loud_settings`.
 ```
 app/                     Flutter app
   lib/
-    app.dart             token gate / shell switch
+    app.dart             token gate / Android-native vs Windows-web switch
     theme.dart           Discord-like dark theme
     services/
       token_store.dart   secure token storage
+      discord_api.dart   Discord REST client (guilds, DMs, messages)
+      discord_helpers.dart  avatars, names, channel icons, time format
       injection.dart     token injection + WebAudio loud panel JS
     ui/
       token_gate.dart    token entry screen
-      discord_shell.dart WebView host + mic permission
+      discord_shell.dart Windows WebView host + mic permission
+      phone/             Android native phone-style UI
+        phone_shell.dart bottom tabs + startup data
+        servers_screen.dart
+        dms_screen.dart
+        channels_screen.dart
+        chat_screen.dart
+        you_screen.dart
+        discord_web_screen.dart  per-channel real Discord web + loud panel
 deploy/android/          Android manifest with mic/internet permissions
 .github/workflows/       CI build for APK + EXE
 ```
@@ -123,4 +135,5 @@ deploy/android/          Android manifest with mic/internet permissions
 - On Windows, allow microphone access for desktop apps: **Settings → Privacy & security → Microphone → Let desktop apps access your microphone**.
 - The Windows exe is unsigned, so SmartScreen may warn. Builds from GitHub Actions are reproducible from this source.
 - Android release APKs are signed with the CI debug keystore. Uninstall the old app before installing a new build if Android complains about signatures.
-- This project does not include a Discord bot, server, database, or admin panel. Everything runs locally through Discord's own web client.
+- Android native chat refreshes every ~4 seconds through Discord's REST API. For reactions, replies, threads, attachments upload, and voice, use **Open in Discord** / **Open full Discord** — that opens the real Discord web client with the same token.
+- This project does not include a Discord bot, server, database, or admin panel. Everything runs locally through Discord's own API/web client.

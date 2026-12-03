@@ -1,0 +1,111 @@
+import 'package:flutter/material.dart';
+
+import '../../services/discord_api.dart';
+import '../../services/discord_helpers.dart';
+import '../../theme.dart';
+import 'chat_screen.dart';
+import 'phone_widgets.dart';
+
+class DmsScreen extends StatelessWidget {
+  const DmsScreen({
+    super.key,
+    required this.api,
+    required this.dms,
+    required this.token,
+    required this.onLogout,
+  });
+
+  final DiscordApi api;
+  final List<Map<String, dynamic>> dms;
+  final String token;
+  final Future<void> Function() onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: vecnaBg,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        backgroundColor: vecnaBg,
+        surfaceTintColor: Colors.transparent,
+        titleSpacing: 18,
+        title: const Text(
+          'Messages',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: dms.isEmpty
+          ? const EmptyState(
+              icon: Icons.chat_bubble_outline_rounded,
+              title: 'Koi DM nahi',
+              subtitle: 'Jab koi aapko direct message karega, wo yahan dikhega.',
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 22),
+              itemCount: dms.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 4),
+              itemBuilder: (context, index) {
+                final channel = dms[index];
+                final recipient = dmRecipient(channel);
+                final title = dmTitle(channel);
+                final isGroup = channel['type'] == 3;
+                final recipients =
+                    (channel['recipients'] as List?) ?? const <dynamic>[];
+
+                return Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    leading: RemoteAvatar(
+                      name: title,
+                      url: avatarUrl(recipient),
+                      size: 44,
+                    ),
+                    title: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: vecnaText,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      isGroup
+                          ? 'Group DM · ${recipients.length} members'
+                          : 'Direct Message',
+                      style: const TextStyle(
+                        color: vecnaMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: vecnaMuted,
+                    ),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ChatScreen(
+                            api: api,
+                            channel: channel,
+                            token: token,
+                            onLogout: onLogout,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}

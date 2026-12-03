@@ -1,7 +1,7 @@
 name: vecnacord
-description: VecnaCord - a Discord client that runs the real Discord web app with a token and a built-in voice loudness panel.
+description: VecnaCord - native phone-style Discord client on Android, real Discord web on Windows, with a built-in voice loudness panel.
 publish_to: 'none'
-version: 1.0.2+3
+version: 2.0.0+4
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

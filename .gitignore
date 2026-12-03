@@ -37,7 +37,7 @@ desktop.ini
 
 # Local downloaded artifacts
 dist/
-dist_v101/
+/dist_v*/
 
 # Local Windows runtime kept in the project root for direct launch
 /VecnaCord.exe

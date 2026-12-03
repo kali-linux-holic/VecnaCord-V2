@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'services/token_store.dart';
 import 'theme.dart';
 import 'ui/discord_shell.dart';
+import 'ui/phone/phone_shell.dart';
 import 'ui/token_gate.dart';
 
 class VecnaCordApp extends StatefulWidget {
@@ -14,6 +17,7 @@ class VecnaCordApp extends StatefulWidget {
 
 class _VecnaCordAppState extends State<VecnaCordApp> {
   final TokenStore _store = TokenStore();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   String? _token;
   bool _booting = true;
@@ -48,6 +52,8 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     try {
       await _store.clear();
     } catch (_) {}
+    // Close any pushed native/web screens before swapping the home route.
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     if (!mounted) return;
     setState(() => _token = null);
   }
@@ -57,15 +63,21 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     return MaterialApp(
       title: 'VecnaCord',
       debugShowCheckedModeBanner: false,
+      navigatorKey: _navigatorKey,
       theme: vecnaTheme(),
       home: _booting
           ? const _BootScreen()
           : (_token == null || _token!.isEmpty
               ? TokenGate(onToken: _login)
-              : DiscordShell(
-                  token: _token!,
-                  onLogout: _logout,
-                )),
+              : Platform.isAndroid
+                  ? PhoneShell(
+                      token: _token!,
+                      onLogout: _logout,
+                    )
+                  : DiscordShell(
+                      token: _token!,
+                      onLogout: _logout,
+                    )),
     );
   }
 }

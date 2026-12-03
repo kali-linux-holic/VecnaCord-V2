@@ -119,7 +119,7 @@ class _TokenGateState extends State<TokenGate> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Discord client for phone + PC.\nApna user token daalo aur seedha login ho jao.',
+                    'Phone par native app UI, PC par real Discord.\nApna user token daalo aur seedha login ho jao.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: vecnaMuted,
