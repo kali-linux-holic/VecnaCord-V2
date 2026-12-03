@@ -22,7 +22,7 @@ Discord client for **Android (.apk)** and **Windows (.exe)**.
 The repo builds both artifacts with GitHub Actions.
 
 - **Android:** `VecnaCord-Android.apk`
-- **Windows installer:** `VecnaCord-Setup.exe` (recommended — installs VecnaCord with Start Menu/desktop shortcut)
+- **Windows installer:** `VecnaCord-Setup.exe` (recommended — installs into the folder where you place the setup file; run it again to uninstall and reinstall cleanly)
 - **Windows portable:** `VecnaCord-Windows-Portable.zip` (extract and run; contains the exe + all DLLs + data)
 - **Windows:** `VecnaCord-Windows.exe` (bare exe; it will NOT run alone, use the installer or portable zip)
 
