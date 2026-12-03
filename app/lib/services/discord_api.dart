@@ -146,6 +146,16 @@ class DiscordApi {
     return Map<String, dynamic>.from(data as Map);
   }
 
+  Future<void> setCustomStatus(String text) async {
+    await _request(
+      'PATCH',
+      '/users/@me/settings',
+      body: <String, dynamic>{
+        'custom_status': <String, dynamic>{'text': text},
+      },
+    );
+  }
+
   List<Map<String, dynamic>> _asMapList(dynamic data) {
     return (data as List)
         .map((e) => Map<String, dynamic>.from(e as Map))

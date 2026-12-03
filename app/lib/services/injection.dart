@@ -72,6 +72,40 @@ const String _script = r'''
     }
   }
 
+  // Auto-optimize Discord's Voice & Video store settings once per token login
+  // so AGC, Noise Suppression, Echo Cancellation & Auto Sensitivity don't
+  // fight VecnaCord's high-output DSP chain.
+  function applyDiscordVoiceOptimizations() {
+    try {
+      if (window.localStorage.getItem('vecna_voice_opt_applied') === '1') return;
+      var raw = window.localStorage.getItem('MediaEngineStore');
+      var store = raw ? JSON.parse(raw) : { _state: { settingsByContext: { default: {} } }, _version: 5 };
+      if (!store || typeof store !== 'object') store = {};
+      if (!store._state || typeof store._state !== 'object') store._state = {};
+      if (!store._state.settingsByContext || typeof store._state.settingsByContext !== 'object') {
+        store._state.settingsByContext = {};
+      }
+      var def = store._state.settingsByContext.default;
+      if (!def || typeof def !== 'object') {
+        def = {};
+        store._state.settingsByContext.default = def;
+      }
+      def.automaticGainControl = false;
+      def.noiseSuppression = false;
+      def.noiseCancellation = false;
+      def.echoCancellation = false;
+      def.inputVolume = 100;
+      def.vadAutoThreshold = false;
+      def.vadThreshold = -72;
+      window.localStorage.setItem('MediaEngineStore', JSON.stringify(store));
+      window.localStorage.setItem('vecna_voice_opt_applied', '1');
+    } catch (e) {}
+  }
+
+  if (TOKEN) {
+    applyDiscordVoiceOptimizations();
+  }
+
   var channelsEnteredAt = 0;
 
   function checkLoginState() {
@@ -406,7 +440,8 @@ const String _script = r'''
       audio.gateGain.gain.setTargetAtTime(1.0, now, 0.03);
     }
     if (audio.monitorGain) {
-      audio.monitorGain.gain.setTargetAtTime(settings.monitor ? 0.55 : 0, now, 0.04);
+      var monitorOn = !!settings.monitor || !!window.__vecnaPreviewActive;
+      audio.monitorGain.gain.setTargetAtTime(monitorOn ? 0.6 : 0, now, 0.04);
     }
 
     updateRemoteGains();
@@ -546,9 +581,12 @@ const String _script = r'''
     return dest.stream;
   }
 
-  // Real-time noise gate tick (35ms)
+  // Real-time noise gate + VU meter tick (35ms)
   setInterval(function () {
-    if (!window.__vecnaInVoice || !settings.noiseGate || !audio.analyser || !audio.gateGain || !audio.ctx) {
+    var active = (window.__vecnaInVoice || window.__vecnaPreviewActive) && audio.analyser && audio.ctx;
+    if (!active) {
+      var vuIdle = document.getElementById('vc-vu-fill');
+      if (vuIdle) vuIdle.style.width = '0%';
       return;
     }
     var buf = audio.gateBuf;
@@ -561,13 +599,22 @@ const String _script = r'''
     }
     var rms = Math.sqrt(sumSq / buf.length);
     var db = 20 * Math.log10(Math.max(rms, 1e-5));
-    var thresh = clamp(settings.gateDb, -65, -22);
-    var nowMs = Date.now();
-    if (db >= thresh) {
-      audio.gateHoldUntil = nowMs + 260;
+
+    var vuFill = document.getElementById('vc-vu-fill');
+    if (vuFill) {
+      var norm = clamp((db + 65) / 60, 0, 1) * 100;
+      vuFill.style.width = norm.toFixed(1) + '%';
     }
-    var target = nowMs <= audio.gateHoldUntil ? 1.0 : 0.05;
-    audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.025);
+
+    if (settings.noiseGate && audio.gateGain) {
+      var thresh = clamp(settings.gateDb, -65, -22);
+      var nowMs = Date.now();
+      if (db >= thresh) {
+        audio.gateHoldUntil = nowMs + 260;
+      }
+      var target = nowMs <= audio.gateHoldUntil ? 1.0 : 0.05;
+      audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.025);
+    }
   }, 35);
 
   function hookRemoteAudio(el, out) {
@@ -613,15 +660,101 @@ const String _script = r'''
     }
   }
 
+  function sanitizeAudioConstraints(constraints) {
+    if (!constraints || !constraints.audio) return constraints;
+    var cloned = {};
+    for (var k in constraints) cloned[k] = constraints[k];
+    var a = constraints.audio;
+    if (a === true) {
+      cloned.audio = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      };
+    } else if (typeof a === 'object') {
+      var audioCopy = {};
+      for (var ak in a) audioCopy[ak] = a[ak];
+      audioCopy.echoCancellation = false;
+      audioCopy.noiseSuppression = false;
+      audioCopy.autoGainControl = false;
+      cloned.audio = audioCopy;
+    }
+    return cloned;
+  }
+
+  var previewStream = null;
+
+  function stopMicPreview() {
+    window.__vecnaPreviewActive = false;
+    if (previewStream) {
+      try {
+        previewStream.getTracks().forEach(function (t) {
+          if (t.readyState === 'live') t.stop();
+        });
+      } catch (e) {}
+      if (audio.stream === previewStream && !window.__vecnaInVoice) {
+        disconnectGraph();
+        audio.stream = null;
+      }
+      previewStream = null;
+    }
+    applyAudioSettings();
+    updatePanel();
+  }
+
+  function startMicPreview() {
+    if (window.__vecnaInVoice) {
+      window.__vecnaPreviewActive = true;
+      applyAudioSettings();
+      updatePanel();
+      return;
+    }
+    if (!origGetUserMedia) return;
+    origGetUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    }).then(function (stream) {
+      if (window.__vecnaInVoice) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        return;
+      }
+      previewStream = stream;
+      window.__vecnaPreviewActive = true;
+      buildMicGraph(stream);
+      applyAudioSettings();
+      updatePanel();
+    }).catch(function () {
+      window.__vecnaPreviewActive = false;
+      updatePanel();
+    });
+  }
+
+  function toggleMicPreview() {
+    if (window.__vecnaPreviewActive) {
+      stopMicPreview();
+    } else {
+      startMicPreview();
+    }
+  }
+
   var voiceSessionId = 0;
   var origGetUserMedia = null;
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = function (constraints) {
-      return origGetUserMedia(constraints).then(function (stream) {
+      var tunedConstraints = sanitizeAudioConstraints(constraints);
+      return origGetUserMedia(tunedConstraints).then(function (stream) {
         var wantsAudio = !!(constraints && constraints.audio);
         if (!wantsAudio) return stream;
         try {
+          if (previewStream) {
+            try { previewStream.getTracks().forEach(function (t) { t.stop(); }); } catch (eP) {}
+            previewStream = null;
+            window.__vecnaPreviewActive = false;
+          }
           var prevStream = audio.stream;
           var mySession = ++voiceSessionId;
           var processed = buildMicGraph(stream);
@@ -887,6 +1020,10 @@ const String _script = r'''
     css += '.vc-logo-text { text-align: center; font-size: 23px; font-weight: 900; letter-spacing: 5px; color: #e11d38; text-shadow: 0 0 18px rgba(225,29,56,0.45); margin: 2px 0 10px; }';
     css += '.vc-renew-btn { width: 100%; border: 1px solid #b91c34; background: linear-gradient(180deg, #8b0f22 0%, #5c0815 100%); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: 1.4px; padding: 8px 10px; border-radius: 3px; cursor: pointer; text-transform: uppercase; }';
     css += '.vc-renew-btn:hover { background: linear-gradient(180deg, #a6142a 0%, #700a1a 100%); }';
+    css += '.vc-preview-btn { width: 100%; margin-top: 6px; border: 1px solid #4a1c25; background: #180a0e; color: #f3c4cb; font-size: 11px; font-weight: 800; letter-spacing: 1.1px; padding: 7px 10px; border-radius: 3px; cursor: pointer; text-transform: uppercase; }';
+    css += '.vc-preview-btn.vc-on { border-color: #22c55e; background: #0d2817; color: #86efac; }';
+    css += '.vc-vu-track { width: 100%; height: 4px; margin-top: 7px; background: #240c12; border-radius: 2px; overflow: hidden; }';
+    css += '.vc-vu-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #22c55e 0%, #f59e0b 65%, #ef4444 100%); transition: width 40ms linear; }';
     css += '.vc-status-row { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; }';
     css += '.vc-count { color: #9c7980; }';
     css += '.vc-engine { color: #f59e0b; }';
@@ -976,6 +1113,8 @@ const String _script = r'''
     html += '  <div class="vc-hero">';
     html += '    <div class="vc-logo-text">VECNA CORD</div>';
     html += '    <button class="vc-renew-btn" id="vc-max-loud-btn">⚡ MAX LOUD + CRYSTAL VOICE</button>';
+    html += '    <button class="vc-preview-btn" id="vc-preview-btn">🎙 LIVE MIC PREVIEW: OFF</button>';
+    html += '    <div class="vc-vu-track"><div class="vc-vu-fill" id="vc-vu-fill"></div></div>';
     html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 12 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
     html += '  </div>';
     html += '  <div class="vc-body">' + bodyHtml + '</div>';
@@ -1054,6 +1193,11 @@ const String _script = r'''
       applyAudioSettings();
       updatePanel();
     });
+
+    var previewBtn = document.getElementById('vc-preview-btn');
+    if (previewBtn) {
+      previewBtn.addEventListener('click', toggleMicPreview);
+    }
 
     var switches = root.querySelectorAll('[data-vc-toggle]');
     for (var sw = 0; sw < switches.length; sw++) {
@@ -1148,6 +1292,9 @@ const String _script = r'''
       if (window.__vecnaInVoice) {
         engEl.textContent = '● WEBAUDIO ENGINE HOOKED';
         engEl.classList.add('vc-live');
+      } else if (window.__vecnaPreviewActive) {
+        engEl.textContent = '● LIVE MIC PREVIEW ACTIVE';
+        engEl.classList.add('vc-live');
       } else if (TOKEN && location.pathname === '/login') {
         engEl.textContent = '⚠ TOKEN EXPIRED — LOGOUT';
         engEl.classList.remove('vc-live');
@@ -1155,6 +1302,15 @@ const String _script = r'''
         engEl.textContent = '○ JOIN VC TO HOOK';
         engEl.classList.remove('vc-live');
       }
+    }
+
+    var previewBtnEl = document.getElementById('vc-preview-btn');
+    if (previewBtnEl) {
+      var prevOn = !!window.__vecnaPreviewActive;
+      previewBtnEl.classList.toggle('vc-on', prevOn);
+      previewBtnEl.textContent = prevOn
+          ? '🎙 LIVE MIC PREVIEW: ON (HEAR YOURSELF)'
+          : '🎙 LIVE MIC PREVIEW: OFF';
     }
 
     for (var s = 0; s < MODULES.length; s++) {

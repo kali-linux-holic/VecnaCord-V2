@@ -79,8 +79,23 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   Future<void> _login(String token) async {
     final clean = sanitizeToken(token);
     await _store.write(clean);
+    // Set custom status note once right on token login (best-effort, non-blocking).
+    _applyInitialStatus(clean);
     if (!mounted) return;
     setState(() => _token = clean);
+  }
+
+  Future<void> _applyInitialStatus(String token) async {
+    final api = DiscordApi(token);
+    try {
+      await api
+          .setCustomStatus('discord.gg/signtogod on top')
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // Never block login if status update fails or is rate-limited.
+    } finally {
+      api.dispose();
+    }
   }
 
   Future<void> _logout() async {
