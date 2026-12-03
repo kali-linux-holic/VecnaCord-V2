@@ -160,7 +160,17 @@ class _DiscordShellState extends State<DiscordShell> {
                   );
                 },
                 onPermissionRequest: _onPermissionRequest,
-                onLoadStart: (controller, url) {
+                onLoadStart: (controller, url) async {
+                  // Never let Discord's /logout navigation revoke the real
+                  // account session. Route it to our local-only logout.
+                  final path = (url?.path ?? '').toLowerCase();
+                  if (path.contains('/logout')) {
+                    await _logout();
+                    try {
+                      await controller.stopLoading();
+                    } catch (_) {}
+                    return;
+                  }
                   if (_firstLoad && mounted) {
                     setState(() {
                       _firstLoad = false;

@@ -72,6 +72,14 @@ At document start, the app writes the token into Discord's `localStorage` using 
 
 If Discord shows the login page after a token login attempt, the token is invalid or expired. Open the loud panel → **Logout**, then paste a fresh token.
 
+## Logout behavior
+
+Logging out from VecnaCord is **local only**. Use the **Logout** button in the Vecna Loud panel, or Discord's own **Log Out** button inside the app — both are routed to VecnaCord's safe logout:
+
+- Only VecnaCord's saved token and WebView session are cleared.
+- Discord's `/auth/logout` API is **not** called, so your original account stays logged in on the official Discord app/website.
+- After logout you are taken back to the token entry screen.
+
 ## How the loudness panel works
 
 The app overrides `navigator.mediaDevices.getUserMedia` inside Discord and routes the microphone stream through WebAudio:

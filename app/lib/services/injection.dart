@@ -64,14 +64,93 @@ const String _script = r'''
   try {
     if (location.pathname.indexOf('/channels') === 0) {
       sessionStorage.removeItem('vecna_login_attempts');
+      sessionStorage.removeItem('vecna_logout_requested');
     } else if (TOKEN && location.pathname === '/login') {
-      var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
-      if (attempts < 2) {
-        sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
-        setTimeout(function () { location.replace('/channels/@me'); }, 450);
+      var requested = false;
+      try { requested = sessionStorage.getItem('vecna_logout_requested') === '1'; } catch (e2) {}
+      if (requested) {
+        safeLogout();
+      } else {
+        var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
+        if (attempts < 2) {
+          sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
+          setTimeout(function () { location.replace('/channels/@me'); }, 450);
+        }
       }
     }
   } catch (e) {}
+
+  // ---------------------------------------------------------------------
+  // 1b. LOGOUT ISOLATION
+  // Discord's own "Log Out" button calls /api/.../auth/logout. That would
+  // revoke the real user session on the official Discord app/browser too.
+  // Block that request and route it to VecnaCord's safe local logout so only
+  // this app's token/session is cleared.
+  // ---------------------------------------------------------------------
+  function isLogoutUrl(url) {
+    return /\/auth\/logout\b/i.test(String(url || ''));
+  }
+
+  function safeLogout() {
+    try { sessionStorage.setItem('vecna_logout_requested', '1'); } catch (e) {}
+    var tries = 0;
+    function call() {
+      try {
+        if (window.flutter_inappwebview &&
+            typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler('VecnaLogout');
+          return;
+        }
+      } catch (e) {}
+      if (++tries < 40) setTimeout(call, 50);
+    }
+    call();
+  }
+
+  (function () {
+    var origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+      window.fetch = function (input) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (isLogoutUrl(url)) {
+          safeLogout();
+          return new Promise(function () {});
+        }
+        return origFetch.apply(this, arguments);
+      };
+    }
+  })();
+
+  (function () {
+    var XHR = window.XMLHttpRequest;
+    if (!XHR || !XHR.prototype) return;
+    var origOpen = XHR.prototype.open;
+    var origSend = XHR.prototype.send;
+    XHR.prototype.open = function (method, url) {
+      this.__vecnaUrl = String(url || '');
+      return origOpen.apply(this, arguments);
+    };
+    XHR.prototype.send = function () {
+      if (isLogoutUrl(this.__vecnaUrl)) {
+        safeLogout();
+        return;
+      }
+      return origSend.apply(this, arguments);
+    };
+  })();
+
+  (function () {
+    if (navigator.sendBeacon) {
+      var origBeacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function (url, data) {
+        if (isLogoutUrl(url)) {
+          safeLogout();
+          return true;
+        }
+        return origBeacon(url, data);
+      };
+    }
+  })();
 
   // ---------------------------------------------------------------------
   // 2. AUDIO ENGINE
