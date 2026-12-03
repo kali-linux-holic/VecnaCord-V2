@@ -36,7 +36,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\..\..\..
 OutputBaseFilename=VecnaCord-Setup
-SetupIconFile=..\deploy\windows\app_icon.ico
+SetupIconFile=..\..\..\..\..\..\deploy\windows\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SourceDir=..\app\build\windows\x64\runner\Release
 
