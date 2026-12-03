@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'services/token_store.dart';
 import 'theme.dart';
@@ -51,6 +52,11 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   Future<void> _logout() async {
     try {
       await _store.clear();
+    } catch (_) {}
+    // Clear the in-app WebView session too. This does not touch the official
+    // Discord app/site; it only drops VecnaCord's local web cookies.
+    try {
+      await CookieManager.instance().deleteAllCookies();
     } catch (_) {}
     // Close any pushed native/web screens before swapping the home route.
     _navigatorKey.currentState?.popUntil((route) => route.isFirst);
