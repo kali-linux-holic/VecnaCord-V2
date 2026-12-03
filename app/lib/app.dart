@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
@@ -41,6 +42,33 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     } catch (_) {
       token = null;
     }
+
+    // If a token is saved, verify it hasn't expired/been revoked (401) before
+    // opening the WebView so the user isn't dumped onto Discord's email/pass page.
+    if (token != null && token.isNotEmpty) {
+      final api = DiscordApi(token);
+      try {
+        await api.getMe().timeout(const Duration(seconds: 6));
+      } on DiscordApiException catch (e) {
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          token = null;
+          try {
+            await _store.clear();
+          } catch (_) {}
+          try {
+            await CookieManager.instance().deleteAllCookies();
+          } catch (_) {}
+          try {
+            await WebStorageManager.instance().deleteAllData();
+          } catch (_) {}
+        }
+      } catch (_) {
+        // Ignore transient network timeouts on startup; proceed with saved token.
+      } finally {
+        api.dispose();
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _token = token;

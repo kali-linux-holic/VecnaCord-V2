@@ -72,12 +72,20 @@ const String _script = r'''
     }
   }
 
+  var channelsEnteredAt = 0;
+
   function checkLoginState() {
     try {
       if (location.pathname.indexOf('/channels') === 0) {
-        sessionStorage.removeItem('vecna_login_attempts');
-        sessionStorage.removeItem('vecna_logout_requested');
-      } else if (TOKEN && location.pathname === '/login') {
+        if (!channelsEnteredAt) channelsEnteredAt = Date.now();
+        // Only clear retry counter once we have stayed on /channels for > 6s
+        // (proving Discord accepted the token rather than immediately bouncing to /login).
+        if (Date.now() - channelsEnteredAt > 6000) {
+          sessionStorage.removeItem('vecna_login_attempts');
+          sessionStorage.removeItem('vecna_logout_requested');
+        }
+      } else if (TOKEN && location.pathname.indexOf('/login') === 0) {
+        channelsEnteredAt = 0;
         var requested = false;
         try { requested = sessionStorage.getItem('vecna_logout_requested') === '1'; } catch (e2) {}
         if (requested) {
