@@ -171,9 +171,6 @@ class _PhoneShellState extends State<PhoneShell> {
         backgroundColor: vecnaSurface,
         surfaceTintColor: Colors.transparent,
         indicatorColor: vecnaBlurple.withOpacity(0.22),
-        labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-        ),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.grid_view_rounded),
