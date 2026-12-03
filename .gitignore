@@ -37,3 +37,16 @@ desktop.ini
 
 # Local downloaded artifacts
 dist/
+dist_v101/
+
+# Local Windows runtime kept in the project root for direct launch
+/VecnaCord.exe
+/vecnacord.exe
+/data/
+/flutter_windows.dll
+/flutter_inappwebview_windows_plugin.dll
+/flutter_secure_storage_windows_plugin.dll
+/permission_handler_windows_plugin.dll
+/WebView2Loader.dll
+/VecnaCord.exe.WebView2/
+/vecnacord.exe.WebView2/
