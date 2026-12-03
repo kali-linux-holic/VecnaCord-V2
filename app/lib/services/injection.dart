@@ -152,6 +152,32 @@ const String _script = r'''
     }
   })();
 
+  // Safety net: if Discord's Log Out is client-only (no /auth/logout call),
+  // catch the click before React handles it and do the local-only logout.
+  (function () {
+    function isLogoutControl(el) {
+      try {
+        var txt = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (txt !== 'log out' && txt !== 'logout') return false;
+        var tag = (el.tagName || '').toLowerCase();
+        var role = (el.getAttribute && el.getAttribute('role')) || '';
+        return tag === 'button' || role === 'button' || role === 'menuitem';
+      } catch (e) { return false; }
+    }
+
+    document.addEventListener('click', function (ev) {
+      var el = ev.target;
+      for (var i = 0; el && i < 8; i++, el = el.parentElement) {
+        if (isLogoutControl(el)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          safeLogout();
+          return false;
+        }
+      }
+    }, true);
+  })();
+
   // ---------------------------------------------------------------------
   // 2. AUDIO ENGINE
   // ---------------------------------------------------------------------
