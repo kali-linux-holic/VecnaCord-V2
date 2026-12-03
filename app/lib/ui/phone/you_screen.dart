@@ -183,7 +183,7 @@ class YouScreen extends StatelessWidget {
           const SizedBox(height: 18),
           const Center(
             child: Text(
-              'VecnaCord 2.0.0',
+              'VecnaCord 2.0.2',
               style: TextStyle(color: vecnaMuted, fontSize: 11.5),
             ),
           ),
