@@ -41,6 +41,7 @@ cd app
 flutter create --platforms=android --org com.vecna --project-name vecnacord /tmp/vecna_android
 cp -R /tmp/vecna_android/android ./android
 cp ../deploy/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+cp -R ../deploy/android/res/. android/app/src/main/res/
 flutter pub get
 flutter build apk --release
 ```
@@ -50,6 +51,7 @@ flutter build apk --release
 cd app
 flutter create --platforms=windows --org com.vecna --project-name vecnacord "$env:TEMP\vecna_windows"
 Copy-Item -Recurse "$env:TEMP\vecna_windows\windows" .\windows
+Copy-Item ..\deploy\windows\app_icon.ico .\windows\runner\resources\app_icon.ico -Force
 flutter pub get
 flutter build windows --release
 ```
@@ -109,24 +111,30 @@ The settings are saved in Discord's `localStorage` under `vecna_loud_settings`.
 app/                     Flutter app
   lib/
     app.dart             token gate / Android-native vs Windows-web switch
-    theme.dart           Discord-like dark theme
+    theme.dart           Discord-like dark theme + brand colors
     services/
       token_store.dart   secure token storage
       discord_api.dart   Discord REST client (guilds, DMs, messages)
-      discord_helpers.dart  avatars, names, channel icons, time format
+      discord_helpers.dart  token sanitization, avatars, DM sort, time format
       injection.dart     token injection + WebAudio loud panel JS
     ui/
+      vecna_logo.dart    geometric VecnaCord logo mark
       token_gate.dart    token entry screen
-      discord_shell.dart Windows WebView host + mic permission
+      discord_web_view.dart  shared WebView host + mic permission + logout guard
+      discord_shell.dart Windows WebView shell
       phone/             Android native phone-style UI
         phone_shell.dart bottom tabs + startup data
+        phone_widgets.dart  avatars, guild icons, empty state
         servers_screen.dart
         dms_screen.dart
         channels_screen.dart
         chat_screen.dart
         you_screen.dart
         discord_web_screen.dart  per-channel real Discord web + loud panel
-deploy/android/          Android manifest with mic/internet permissions
+  test/                  unit & widget tests
+deploy/
+  android/               Android manifest + adaptive/legacy app icons
+  windows/               Windows app_icon.ico
 .github/workflows/       CI build for APK + EXE
 ```
 

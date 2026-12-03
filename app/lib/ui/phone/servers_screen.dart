@@ -14,6 +14,7 @@ class ServersScreen extends StatelessWidget {
     required this.me,
     required this.token,
     required this.onLogout,
+    required this.onRefresh,
   });
 
   final DiscordApi api;
@@ -21,6 +22,7 @@ class ServersScreen extends StatelessWidget {
   final Map<String, dynamic>? me;
   final String token;
   final Future<void> Function() onLogout;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -48,15 +50,24 @@ class ServersScreen extends StatelessWidget {
             ),
         ],
       ),
-      body: guilds.isEmpty
-          ? const EmptyState(
-              icon: Icons.grid_view_rounded,
-              title: 'Koi server nahi mila',
-              subtitle:
-                  'Is account me koi server nahi hai, ya token ke permissions limited hain.',
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 22),
+      body: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: guilds.isEmpty
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [
+                  SizedBox(height: 120),
+                  EmptyState(
+                    icon: Icons.grid_view_rounded,
+                    title: 'Koi server nahi mila',
+                    subtitle:
+                        'Is account me koi server nahi hai, ya token ke permissions limited hain.',
+                  ),
+                ],
+              )
+            : ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 22),
               itemCount: guilds.length,
               separatorBuilder: (_, __) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
@@ -113,6 +124,7 @@ class ServersScreen extends StatelessWidget {
                 );
               },
             ),
+      ),
     );
   }
 }

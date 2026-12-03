@@ -39,17 +39,20 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool showSpinner = true}) async {
+    if (showSpinner) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final channels = await widget.api.getGuildChannels(_guildId);
       if (!mounted) return;
       setState(() {
         _channels = channels;
         _loading = false;
+        _error = null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -67,6 +70,13 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     return value is num ? value.toInt() : 0;
   }
 
+  int _compareChannels(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final aVoice = isVoiceChannel(a['type'] is num ? (a['type'] as num).toInt() : 0);
+    final bVoice = isVoiceChannel(b['type'] is num ? (b['type'] as num).toInt() : 0);
+    if (aVoice != bVoice) return aVoice ? 1 : -1;
+    return _position(a).compareTo(_position(b));
+  }
+
   List<Widget> _buildItems(BuildContext context) {
     final categories = _channels
         .where((c) => c['type'] == 4)
@@ -76,7 +86,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     final children = _channels
         .where((c) => c['type'] != 4 && _isSupported(c))
         .toList()
-      ..sort((a, b) => _position(a).compareTo(_position(b)));
+      ..sort(_compareChannels);
 
     final byParent = <String, List<Map<String, dynamic>>>{};
     for (final channel in children) {
@@ -106,7 +116,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
         uncategorized.addAll(entry.value);
       }
     }
-    uncategorized.sort((a, b) => _position(a).compareTo(_position(b)));
+    uncategorized.sort(_compareChannels);
     if (uncategorized.isNotEmpty) {
       items.add(const _CategoryHeader(name: 'Channels'));
       for (final channel in uncategorized) {
@@ -272,17 +282,27 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                     ),
                   ),
                 )
-              : _buildItems(context).isEmpty
-                  ? const EmptyState(
-                      icon: Icons.tag_rounded,
-                      title: 'Koi channel nahi',
-                      subtitle:
-                          'Is server me text ya voice channel nahi mila.',
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 26),
-                      children: _buildItems(context),
-                    ),
+              : RefreshIndicator(
+                  onRefresh: () => _load(showSpinner: false),
+                  child: _buildItems(context).isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 120),
+                            EmptyState(
+                              icon: Icons.tag_rounded,
+                              title: 'Koi channel nahi',
+                              subtitle:
+                                  'Is server me text ya voice channel nahi mila.',
+                            ),
+                          ],
+                        )
+                      : ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 26),
+                          children: _buildItems(context),
+                        ),
+                ),
     );
   }
 }

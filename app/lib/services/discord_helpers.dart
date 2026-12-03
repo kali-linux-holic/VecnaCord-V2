@@ -1,5 +1,25 @@
 import 'package:flutter/material.dart';
 
+/// Trims whitespace and strips matching surrounding quotes from pasted tokens
+/// (for example when copied directly from `localStorage.getItem("token")`).
+String sanitizeToken(String raw) {
+  var token = raw.trim();
+  while (token.length >= 2 &&
+      ((token.startsWith('"') && token.endsWith('"')) ||
+          (token.startsWith("'") && token.endsWith("'")))) {
+    token = token.substring(1, token.length - 1).trim();
+  }
+  return token;
+}
+
+/// Basic structural check for a Discord user token.
+bool isPlausibleDiscordToken(String raw) {
+  final token = sanitizeToken(raw);
+  if (token.length < 20 || RegExp(r'\s').hasMatch(token)) return false;
+  final parts = token.split('.');
+  return parts.length >= 2 && parts.every((p) => p.isNotEmpty);
+}
+
 String userName(Map<String, dynamic> user) {
   final global = user['global_name'];
   if (global is String && global.trim().isNotEmpty) return global;
@@ -26,7 +46,8 @@ String? avatarUrl(Map<String, dynamic>? user, {int size = 64}) {
   final discriminator = user['discriminator']?.toString() ?? '0';
   final int index;
   if (discriminator == '0') {
-    index = ((int.tryParse(id) ?? 0) >> 22) % 6;
+    final snowflake = BigInt.tryParse(id) ?? BigInt.zero;
+    index = ((snowflake >> 22) % BigInt.from(6)).toInt();
   } else {
     index = (int.tryParse(discriminator) ?? 0) % 5;
   }
@@ -40,14 +61,16 @@ String? guildIconUrl(Map<String, dynamic> guild, {int size = 64}) {
   return 'https://cdn.discordapp.com/icons/$id/$hash.png?size=$size';
 }
 
+/// Extracts up to two Unicode-safe initial code points (handles emojis cleanly).
 String initials(String name) {
   final parts =
       name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
   if (parts.isEmpty) return '?';
+  String firstRune(String s) => String.fromCharCode(s.runes.first);
   if (parts.length == 1) {
-    return parts.first.substring(0, 1).toUpperCase();
+    return firstRune(parts.first).toUpperCase();
   }
-  return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  return (firstRune(parts[0]) + firstRune(parts[1])).toUpperCase();
 }
 
 Color seedColor(String seed) {
@@ -64,8 +87,10 @@ Color seedColor(String seed) {
 
 Map<String, dynamic>? dmRecipient(Map<String, dynamic> channel) {
   final recipients = (channel['recipients'] as List?) ?? const <dynamic>[];
-  if (recipients.isEmpty) return null;
-  return Map<String, dynamic>.from(recipients.first as Map);
+  for (final item in recipients) {
+    if (item is Map) return Map<String, dynamic>.from(item);
+  }
+  return null;
 }
 
 String dmTitle(Map<String, dynamic> channel) {
@@ -73,11 +98,29 @@ String dmTitle(Map<String, dynamic> channel) {
   if (name != null && name.trim().isNotEmpty) return name;
   final recipients = (channel['recipients'] as List?) ?? const <dynamic>[];
   final names = recipients
-      .map((r) => userName(Map<String, dynamic>.from(r as Map)))
+      .whereType<Map>()
+      .map((r) => userName(Map<String, dynamic>.from(r)))
       .where((n) => n.isNotEmpty)
       .toList();
   if (names.isEmpty) return 'Direct Message';
   return names.join(', ');
+}
+
+/// Sorts DM channels by most recent activity (`last_message_id`, then `id`).
+List<Map<String, dynamic>> sortDmChannels(List<Map<String, dynamic>> channels) {
+  BigInt activityKey(Map<String, dynamic> channel) {
+    final last = channel['last_message_id']?.toString();
+    if (last != null && last.isNotEmpty) {
+      final parsed = BigInt.tryParse(last);
+      if (parsed != null) return parsed;
+    }
+    final id = channel['id']?.toString();
+    return id != null ? (BigInt.tryParse(id) ?? BigInt.zero) : BigInt.zero;
+  }
+
+  final sorted = List<Map<String, dynamic>>.from(channels);
+  sorted.sort((a, b) => activityKey(b).compareTo(activityKey(a)));
+  return sorted;
 }
 
 bool isDmChannel(Map<String, dynamic> channel) {
@@ -87,7 +130,8 @@ bool isDmChannel(Map<String, dynamic> channel) {
 
 bool isVoiceChannel(int type) => type == 2 || type == 13;
 
-bool isTextChannel(int type) => type == 0 || type == 5 || type == 15 || type == 16;
+bool isTextChannel(int type) =>
+    type == 0 || type == 5 || type == 15 || type == 16;
 
 IconData channelIcon(int type) {
   switch (type) {

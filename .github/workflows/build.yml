@@ -34,6 +34,7 @@ jobs:
           rm -rf android
           cp -R /tmp/vecna_android/android ./android
           cp ../deploy/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp -R ../deploy/android/res/. android/app/src/main/res/
           # flutter_secure_storage needs API 23+.
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             if [ -f "$f" ]; then
@@ -95,6 +96,7 @@ jobs:
           flutter create --platforms=windows --org com.vecna --project-name vecnacord "$env:RUNNER_TEMP\vecna_windows"
           Remove-Item -Recurse -Force windows -ErrorAction SilentlyContinue
           Copy-Item -Recurse "$env:RUNNER_TEMP\vecna_windows\windows" .\windows
+          Copy-Item "..\deploy\windows\app_icon.ico" ".\windows\runner\resources\app_icon.ico" -Force
 
       - name: Get dependencies
         working-directory: app

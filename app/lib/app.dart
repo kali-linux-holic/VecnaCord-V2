@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'services/discord_helpers.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
 import 'ui/discord_shell.dart';
@@ -22,6 +23,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
 
   String? _token;
   bool _booting = true;
+  bool _loggingOut = false;
 
   @override
   void initState() {
@@ -32,7 +34,10 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   Future<void> _restoreToken() async {
     String? token;
     try {
-      token = await _store.read();
+      final raw = await _store.read();
+      if (raw != null && raw.trim().isNotEmpty) {
+        token = sanitizeToken(raw);
+      }
     } catch (_) {
       token = null;
     }
@@ -44,24 +49,34 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   }
 
   Future<void> _login(String token) async {
-    await _store.write(token);
+    final clean = sanitizeToken(token);
+    await _store.write(clean);
     if (!mounted) return;
-    setState(() => _token = token);
+    setState(() => _token = clean);
   }
 
   Future<void> _logout() async {
+    if (_loggingOut) return;
+    _loggingOut = true;
     try {
-      await _store.clear();
-    } catch (_) {}
-    // Clear the in-app WebView session too. This does not touch the official
-    // Discord app/site; it only drops VecnaCord's local web cookies.
-    try {
-      await CookieManager.instance().deleteAllCookies();
-    } catch (_) {}
-    // Close any pushed native/web screens before swapping the home route.
-    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
-    if (!mounted) return;
-    setState(() => _token = null);
+      try {
+        await _store.clear();
+      } catch (_) {}
+      // Clear the in-app WebView session (cookies + localStorage) without
+      // hitting Discord's /auth/logout endpoint, so official sessions stay intact.
+      try {
+        await CookieManager.instance().deleteAllCookies();
+      } catch (_) {}
+      try {
+        await WebStorageManager.instance().deleteAllData();
+      } catch (_) {}
+      // Close any pushed native/web screens before swapping the home route.
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      if (!mounted) return;
+      setState(() => _token = null);
+    } finally {
+      _loggingOut = false;
+    }
   }
 
   @override

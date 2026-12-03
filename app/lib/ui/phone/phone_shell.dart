@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/discord_api.dart';
+import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'dms_screen.dart';
 import 'servers_screen.dart';
@@ -42,11 +43,13 @@ class _PhoneShellState extends State<PhoneShell> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool showSpinner = true}) async {
+    if (showSpinner) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait<dynamic>([
         _api.getMe(),
@@ -54,14 +57,17 @@ class _PhoneShellState extends State<PhoneShell> {
         _api.getDmChannels(),
       ]);
       if (!mounted) return;
-      final dms = (results[2] as List<Map<String, dynamic>>)
-          .where((c) => c['type'] == 1 || c['type'] == 3)
-          .toList();
+      final dms = sortDmChannels(
+        (results[2] as List<Map<String, dynamic>>)
+            .where((c) => c['type'] == 1 || c['type'] == 3)
+            .toList(),
+      );
       setState(() {
         _me = results[0] as Map<String, dynamic>;
         _guilds = results[1] as List<Map<String, dynamic>>;
         _dms = dms;
         _loading = false;
+        _error = null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -148,12 +154,14 @@ class _PhoneShellState extends State<PhoneShell> {
         me: _me,
         token: widget.token,
         onLogout: widget.onLogout,
+        onRefresh: () => _load(showSpinner: false),
       ),
       DmsScreen(
         api: _api,
         dms: _dms,
         token: widget.token,
         onLogout: widget.onLogout,
+        onRefresh: () => _load(showSpinner: false),
       ),
       YouScreen(
         me: _me!,
@@ -170,7 +178,7 @@ class _PhoneShellState extends State<PhoneShell> {
         onDestinationSelected: (index) => setState(() => _tab = index),
         backgroundColor: vecnaSurface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: vecnaBlurple.withOpacity(0.22),
+        indicatorColor: vecnaBlurple.withValues(alpha: 0.22),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.grid_view_rounded),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+const Color vecnaBrandBlue = Color(0xFF2347E8);
 const Color vecnaBlurple = Color(0xFF5865F2);
 const Color vecnaBlurpleDark = Color(0xFF4752C4);
 const Color vecnaBg = Color(0xFF1E1F22);

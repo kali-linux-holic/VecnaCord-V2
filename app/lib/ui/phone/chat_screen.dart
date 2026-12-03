@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/discord_api.dart';
 import '../../services/discord_helpers.dart';
@@ -35,8 +36,11 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> _messages = <Map<String, dynamic>>[];
   Timer? _timer;
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
   bool _sending = false;
   bool _polling = false;
+  bool _authExpired = false;
   String? _error;
 
   String get _channelId => widget.channel['id']?.toString() ?? '';
@@ -65,6 +69,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     _load();
     _timer = Timer.periodic(
       const Duration(seconds: 4),
@@ -75,14 +80,24 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _scroll.removeListener(_onScroll);
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  void _onScroll() {
+    if (!_scroll.hasClients || _loading || _loadingMore || !_hasMore) return;
+    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 180) {
+      _loadMore();
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
+      _hasMore = true;
+      _authExpired = false;
       _error = null;
     });
     try {
@@ -90,6 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       setState(() {
         _messages = messages;
+        _hasMore = messages.length >= 50;
         _loading = false;
       });
       _scrollToBottom(jump: true);
@@ -104,8 +120,40 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _loadMore() async {
+    if (_messages.isEmpty || _loadingMore || !_hasMore) return;
+    final oldestId = _messages.last['id']?.toString() ?? '';
+    if (oldestId.isEmpty) return;
+
+    setState(() => _loadingMore = true);
+    try {
+      final older = await widget.api.getMessages(
+        _channelId,
+        limit: 50,
+        before: oldestId,
+      );
+      if (!mounted) return;
+      final existingIds = _messages
+          .map((m) => m['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final filtered = older.where((m) {
+        final id = m['id']?.toString() ?? '';
+        return id.isNotEmpty && !existingIds.contains(id);
+      }).toList();
+      setState(() {
+        _messages = <Map<String, dynamic>>[..._messages, ...filtered];
+        _hasMore = older.length >= 50;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+    }
+  }
+
   Future<void> _poll() async {
-    if (!mounted || _loading || _polling || _sending) return;
+    if (!mounted || _loading || _polling || _sending || _authExpired) return;
     _polling = true;
     try {
       final latest = await widget.api.getMessages(_channelId, limit: 50);
@@ -114,46 +162,49 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_messages.isEmpty) {
         setState(() {
           _messages = latest;
+          _hasMore = latest.length >= 50;
           _error = null;
         });
         _scrollToBottom(jump: true);
         return;
       }
-      if (_error != null) {
-        setState(() => _error = null);
-      }
 
-      final existingIds = _messages
-          .map((m) => m['id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty)
-          .toSet();
-      final newest = <Map<String, dynamic>>[];
+      final previousTopId = _messages.first['id']?.toString() ?? '';
+      final newTopId = latest.isNotEmpty ? (latest.first['id']?.toString() ?? '') : '';
+      final hasNewTop = newTopId.isNotEmpty && newTopId != previousTopId;
+
+      BigInt? minLatestId;
       for (final message in latest) {
-        final id = message['id']?.toString() ?? '';
-        if (id.isEmpty || existingIds.contains(id)) continue;
-        newest.add(message);
+        final parsed = BigInt.tryParse(message['id']?.toString() ?? '');
+        if (parsed != null && (minLatestId == null || parsed < minLatestId)) {
+          minLatestId = parsed;
+        }
       }
 
-      final byId = <String, Map<String, dynamic>>{
-        for (final message in latest)
-          if ((message['id']?.toString() ?? '').isNotEmpty)
-            message['id'].toString(): message,
-      };
+      // Preserve paginated older messages below the live 50-message window,
+      // while replacing the live window so deleted/edited messages stay accurate.
+      final olderBelowWindow = minLatestId == null
+          ? <Map<String, dynamic>>[]
+          : _messages.where((m) {
+              final parsed = BigInt.tryParse(m['id']?.toString() ?? '');
+              return parsed != null && parsed < minLatestId!;
+            }).toList();
 
       final atBottom = !_scroll.hasClients || _scroll.position.pixels < 120;
       setState(() {
-        _messages = _messages
-            .map((m) => byId[m['id']?.toString() ?? ''] ?? m)
-            .toList();
-        if (newest.isNotEmpty) {
-          _messages = <Map<String, dynamic>>[...newest, ..._messages];
-        }
+        _error = null;
+        _messages = <Map<String, dynamic>>[...latest, ...olderBelowWindow];
       });
-      if (newest.isNotEmpty && atBottom) {
+      if (hasNewTop && atBottom) {
         _scrollToBottom();
       }
+    } on DiscordApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        setState(() => _authExpired = true);
+      }
     } catch (_) {
-      // Silent poll failure; the next tick may recover.
+      // Transient network errors recover on the next poll tick.
     } finally {
       _polling = false;
     }
@@ -262,6 +313,30 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          if (_authExpired)
+            Material(
+              color: const Color(0xFF3A1D21),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        color: vecnaRed, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Token expire ya invalid ho gaya hai.',
+                        style: TextStyle(color: vecnaText, fontSize: 12.5),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: widget.onLogout,
+                      child: const Text('Logout'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(child: _buildMessages()),
           _buildComposer(),
         ],
@@ -313,8 +388,20 @@ class _ChatScreenState extends State<ChatScreen> {
       controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 8),
-      itemCount: _messages.length,
+      itemCount: _messages.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= _messages.length) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+            ),
+          );
+        }
         final message = _messages[index];
         return _MessageTile(message: message);
       },
@@ -374,7 +461,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   style: IconButton.styleFrom(
                     backgroundColor: vecnaBlurple,
                     disabledBackgroundColor:
-                        vecnaBlurple.withOpacity(0.35),
+                        vecnaBlurple.withValues(alpha: 0.35),
                   ),
                   icon: _sending
                       ? const SizedBox(
@@ -581,6 +668,17 @@ class _AttachmentView extends StatelessWidget {
 
   final Map<String, dynamic> attachment;
 
+  bool _looksLikeImage(String filename, String contentType) {
+    if (contentType.startsWith('image/')) return true;
+    final lower = filename.toLowerCase();
+    return (attachment['width'] != null || attachment['height'] != null) &&
+        (lower.endsWith('.png') ||
+            lower.endsWith('.jpg') ||
+            lower.endsWith('.jpeg') ||
+            lower.endsWith('.webp') ||
+            lower.endsWith('.gif'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = attachment['url']?.toString();
@@ -591,7 +689,7 @@ class _AttachmentView extends StatelessWidget {
         ? url
         : (proxyUrl != null && proxyUrl.isNotEmpty ? proxyUrl : null);
 
-    if (imageUrl != null && contentType.startsWith('image/')) {
+    if (imageUrl != null && _looksLikeImage(filename, contentType)) {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
         child: ClipRRect(
@@ -601,46 +699,63 @@ class _AttachmentView extends StatelessWidget {
             child: Image.network(
               imageUrl,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _FileCard(filename: filename),
+              errorBuilder: (_, __, ___) =>
+                  _FileCard(filename: filename, url: imageUrl),
             ),
           ),
         ),
       );
     }
 
-    return _FileCard(filename: filename);
+    return _FileCard(filename: filename, url: imageUrl);
   }
 }
 
 class _FileCard extends StatelessWidget {
-  const _FileCard({required this.filename});
+  const _FileCard({required this.filename, this.url});
 
   final String filename;
+  final String? url;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: vecnaSurface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.insert_drive_file_rounded,
-              size: 18, color: vecnaMuted),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              filename,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: vecnaText, fontSize: 12.5),
+    return GestureDetector(
+      onTap: url == null || url!.isEmpty
+          ? null
+          : () async {
+              await Clipboard.setData(ClipboardData(text: url!));
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('File link copied to clipboard.')),
+              );
+            },
+      child: Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: vecnaSurface,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.insert_drive_file_rounded,
+                size: 18, color: vecnaMuted),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                filename,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: vecnaText, fontSize: 12.5),
+              ),
             ),
-          ),
-        ],
+            if (url != null && url!.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              const Icon(Icons.copy_rounded, size: 14, color: vecnaMuted),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -717,13 +832,22 @@ class _EmbedView extends StatelessWidget {
           ],
           if (url != null && url.isNotEmpty) ...[
             const SizedBox(height: 5),
-            Text(
-              url,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF00A8FC),
-                fontSize: 11.5,
+            GestureDetector(
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: url));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Link copied to clipboard.')),
+                );
+              },
+              child: Text(
+                url,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF00A8FC),
+                  fontSize: 11.5,
+                ),
               ),
             ),
           ],

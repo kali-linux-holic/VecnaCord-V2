@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
+import '../vecna_logo.dart';
 import 'discord_web_screen.dart';
 import 'phone_widgets.dart';
 
@@ -147,7 +148,7 @@ class YouScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: vecnaSurface.withOpacity(0.6),
+              color: vecnaSurface.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Column(
@@ -181,11 +182,16 @@ class YouScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const Center(
-            child: Text(
-              'VecnaCord 2.0.2',
-              style: TextStyle(color: vecnaMuted, fontSize: 11.5),
-            ),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              VecnaLogoMark(size: 22, borderRadius: 6, showShadow: false),
+              SizedBox(width: 8),
+              Text(
+                'vecnacord 2.0.2',
+                style: TextStyle(color: vecnaMuted, fontSize: 12),
+              ),
+            ],
           ),
         ],
       ),
@@ -224,7 +230,7 @@ class _ActionTile extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: iconColor.withOpacity(0.14),
+                  color: iconColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: iconColor, size: 21),

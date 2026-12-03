@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,11 +17,14 @@ class DiscordApiException implements Exception {
 }
 
 class DiscordApi {
-  DiscordApi(this.token);
+  DiscordApi(this.token) {
+    _client.connectionTimeout = const Duration(seconds: 15);
+  }
 
   final String token;
   final HttpClient _client = HttpClient();
 
+  static const Duration _requestTimeout = Duration(seconds: 20);
   static const String _base = 'https://discord.com/api/v10';
   static const String _ua =
       'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
@@ -40,7 +44,7 @@ class DiscordApi {
       'referrer_current': '',
       'referring_domain_current': '',
       'release_channel': 'stable',
-      'client_build_number': 300000,
+      'client_build_number': 350000,
     };
     return base64Encode(utf8.encode(jsonEncode(data)));
   }
@@ -52,12 +56,12 @@ class DiscordApi {
     bool retry = true,
   }) async {
     final uri = Uri.parse('$_base$path');
-    final request = await _client.openUrl(method, uri);
+    final request =
+        await _client.openUrl(method, uri).timeout(_requestTimeout);
     request.headers.set('Authorization', token);
     request.headers.set('User-Agent', _ua);
     request.headers.set('X-Super-Properties', _superProperties);
     request.headers.set('X-Discord-Locale', 'en-US');
-    request.headers.set('X-Discord-Timezone', 'Asia/Kolkata');
     request.headers.set('Accept', '*/*');
 
     if (body != null) {
@@ -67,8 +71,8 @@ class DiscordApi {
       request.add(bodyBytes);
     }
 
-    final response = await request.close();
-    final text = await utf8.decoder.bind(response).join();
+    final response = await request.close().timeout(_requestTimeout);
+    final text = await utf8.decoder.bind(response).join().timeout(_requestTimeout);
 
     if (response.statusCode == 429 && retry) {
       double wait = 1.5;
@@ -78,10 +82,13 @@ class DiscordApi {
           wait = (decoded['retry_after'] as num).toDouble();
         }
       } catch (_) {}
-      await Future<void>.delayed(
-        Duration(milliseconds: (wait * 1000).ceil() + 150),
-      );
-      return _request(method, path, body: body, retry: false);
+      // Avoid freezing the UI for long rate-limit windows; surface 429 instead.
+      if (wait <= 10.0) {
+        await Future<void>.delayed(
+          Duration(milliseconds: (wait * 1000).ceil() + 150),
+        );
+        return _request(method, path, body: body, retry: false);
+      }
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -114,10 +121,15 @@ class DiscordApi {
   Future<List<Map<String, dynamic>>> getMessages(
     String channelId, {
     int limit = 50,
+    String? before,
   }) async {
+    final query = StringBuffer('limit=$limit');
+    if (before != null && before.isNotEmpty) {
+      query.write('&before=${Uri.encodeQueryComponent(before)}');
+    }
     final data = await _request(
       'GET',
-      '/channels/$channelId/messages?limit=$limit',
+      '/channels/$channelId/messages?$query',
     );
     return _asMapList(data);
   }

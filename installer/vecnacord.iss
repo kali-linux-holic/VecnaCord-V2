@@ -19,13 +19,13 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={src}
+DefaultDirName={localappdata}\VecnaCord
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 DisableProgramGroupPage=yes
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
 DirExistsWarning=no
-CloseApplications=no
+CloseApplications=yes
 RestartApplications=no
 WizardStyle=modern
 Compression=lzma2/ultra64
@@ -36,6 +36,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\..\..\..
 OutputBaseFilename=VecnaCord-Setup
+SetupIconFile=..\deploy\windows\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SourceDir=..\app\build\windows\x64\runner\Release
 
@@ -65,9 +66,7 @@ Type: filesandordirs; Name: "{app}\vecnacord.exe.WebView2"
 
 [Code]
 const
-  UninstallKeyHKCU =
-    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F3B2C1A-7D4E-4A9B-9C2D-6E5F1A0B3C4D}_is1';
-  UninstallKeyHKLM =
+  UninstallKey =
     'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F3B2C1A-7D4E-4A9B-9C2D-6E5F1A0B3C4D}_is1';
 
 function GetUninstallString(): String;
@@ -75,9 +74,9 @@ var
   S: String;
 begin
   S := '';
-  if not RegQueryStringValue(HKCU, UninstallKeyHKCU, 'UninstallString', S) then
+  if not RegQueryStringValue(HKCU, UninstallKey, 'UninstallString', S) then
   begin
-    if not RegQueryStringValue(HKLM, UninstallKeyHKLM, 'UninstallString', S) then
+    if not RegQueryStringValue(HKLM, UninstallKey, 'UninstallString', S) then
       S := '';
   end;
   Result := S;
@@ -107,6 +106,10 @@ end;
 
 procedure RemoveOldAppFiles(const Dir: String);
 begin
+  // Only clean leftover runtime files when the folder actually holds a prior
+  // VecnaCord binary so unrelated user directories are never touched.
+  if not FileExists(Dir + '\VecnaCord.exe') and not FileExists(Dir + '\vecnacord.exe') then
+    Exit;
   DeleteFile(Dir + '\VecnaCord.exe');
   DeleteFile(Dir + '\vecnacord.exe');
   DeleteFile(Dir + '\flutter_windows.dll');
@@ -121,11 +124,10 @@ end;
 
 function InitializeSetup(): Boolean;
 var
-  Dir, UninstallString, UninstallExe: String;
+  UninstallString, UninstallExe: String;
   ResultCode: Integer;
 begin
   Result := True;
-  Dir := ExpandConstant('{src}');
 
   // Close a running VecnaCord so the old files are not locked.
   Exec(ExpandConstant('{sys}\taskkill.exe'),
@@ -142,10 +144,12 @@ begin
       Exec(UninstallExe, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
+end;
 
-  // Also clean portable/leftover files in the setup's own folder, so the
-  // result is always a fresh install even if there is no uninstall entry.
-  RemoveOldAppFiles(Dir);
-
-  Result := True;
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+  begin
+    RemoveOldAppFiles(WizardDirValue());
+  end;
 end;

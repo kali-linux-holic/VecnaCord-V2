@@ -1,16 +1,20 @@
 import 'dart:convert';
 
+import 'discord_helpers.dart';
+
 /// Builds the JavaScript that runs at document-start inside Discord's web app.
 ///
 /// It does three things:
 /// 1. Injects the user token into Discord's localStorage before Discord's JS
 ///    boots, so the real web client authenticates with it.
-/// 2. Hooks getUserMedia and routes the microphone through a WebAudio graph
-///    (gain + compressor + limiter) so the "Loud" panel actually changes the
-///    audio that Discord sends to the voice channel.
-/// 3. Injects a floating Vecna Loud panel / button into Discord's UI.
+/// 2. Hooks getUserMedia and routes the microphone through a multi-stage
+///    WebAudio DSP graph (highpass, clarity EQ, noise gate, preamp, soft-clip
+///    saturator, compressor, stereo widener/Haas, brickwall limiter) so voice
+///    stays crystal clear even at extreme loudness.
+/// 3. Injects a draggable, crimson-themed VECNA // CORD floating control panel.
 String buildDiscordInjection(String token) {
-  final tokenB64 = base64Encode(utf8.encode(token));
+  final clean = sanitizeToken(token);
+  final tokenB64 = base64Encode(utf8.encode(clean));
   return _script.replaceFirst('__TOKEN_B64__', tokenB64);
 }
 
@@ -20,7 +24,16 @@ const String _script = r'''
 
   var TOKEN_B64 = '__TOKEN_B64__';
   var TOKEN = '';
-  try { TOKEN = atob(TOKEN_B64); } catch (e) { TOKEN = ''; }
+  try {
+    var bin = atob(TOKEN_B64);
+    if (typeof TextDecoder === 'function') {
+      var bytes = new Uint8Array(bin.length);
+      for (var bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
+      TOKEN = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      TOKEN = bin;
+    }
+  } catch (e) { TOKEN = ''; }
 
   // ---------------------------------------------------------------------
   // 1. TOKEN LOGIN
@@ -59,33 +72,36 @@ const String _script = r'''
     }
   }
 
-  // Discord's login page -> app. Retry at most twice to avoid a redirect loop
-  // when the token itself is invalid/expired.
-  try {
-    if (location.pathname.indexOf('/channels') === 0) {
-      sessionStorage.removeItem('vecna_login_attempts');
-      sessionStorage.removeItem('vecna_logout_requested');
-    } else if (TOKEN && location.pathname === '/login') {
-      var requested = false;
-      try { requested = sessionStorage.getItem('vecna_logout_requested') === '1'; } catch (e2) {}
-      if (requested) {
-        safeLogout();
-      } else {
-        var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
-        if (attempts < 2) {
-          sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
-          setTimeout(function () { location.replace('/channels/@me'); }, 450);
+  function checkLoginState() {
+    try {
+      if (location.pathname.indexOf('/channels') === 0) {
+        sessionStorage.removeItem('vecna_login_attempts');
+        sessionStorage.removeItem('vecna_logout_requested');
+      } else if (TOKEN && location.pathname === '/login') {
+        var requested = false;
+        try { requested = sessionStorage.getItem('vecna_logout_requested') === '1'; } catch (e2) {}
+        if (requested) {
+          safeLogout();
+        } else {
+          var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
+          if (attempts < 1) {
+            sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
+            setTokenDirect();
+            setTimeout(function () { location.replace('/channels/@me'); }, 450);
+          } else {
+            // Saved token was rejected by Discord (even via SPA route); return to TokenGate.
+            sessionStorage.removeItem('vecna_login_attempts');
+            safeLogout();
+          }
         }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
+
+  checkLoginState();
 
   // ---------------------------------------------------------------------
-  // 1b. LOGOUT ISOLATION
-  // Discord's own "Log Out" button calls /api/.../auth/logout. That would
-  // revoke the real user session on the official Discord app/browser too.
-  // Block that request and route it to VecnaCord's safe local logout so only
-  // this app's token/session is cleared.
+  // 1b. LOGOUT ISOLATION (local-only, never revokes official Discord session)
   // ---------------------------------------------------------------------
   function isLogoutUrl(url) {
     return /\/auth\/logout\b/i.test(String(url || ''));
@@ -152,8 +168,6 @@ const String _script = r'''
     }
   })();
 
-  // Safety net: if Discord's Log Out is client-only (no /auth/logout call),
-  // catch the click before React handles it and do the local-only logout.
   (function () {
     function isLogoutControl(el) {
       try {
@@ -179,19 +193,43 @@ const String _script = r'''
   })();
 
   // ---------------------------------------------------------------------
-  // 2. AUDIO ENGINE
+  // 2. VECNA // CORD MULTI-STAGE DSP AUDIO ENGINE
   // ---------------------------------------------------------------------
-  var SETTINGS_KEY = 'vecna_loud_settings';
+  var SETTINGS_KEY = 'vecna_loud_settings_v2';
   var DEFAULTS = {
-    mic: 2.5,        // mic boost multiplier (0.5 .. 4.0)
-    bass: 0,         // low-shelf dB (-6 .. 12)
-    out: 1.0,        // remote voice boost multiplier (1.0 .. 4.0)
-    compressor: true,
+    mic: 3.0,            // 0.5 .. 8.0 (50% .. 800%)
+    bass: 4,             // -6 .. 14 dB
+    clarity: 5,          // 0 .. 10 dB vocal presence
+    out: 1.75,           // 1.0 .. 5.0 (100% .. 500% incoming VC)
+    gateDb: -48,         // -65 .. -22 dB
+    // 12 toggleable modules
+    vecnaOg: true,
+    godmode: false,
+    clarityEq: true,
+    noiseGate: true,
+    wider: false,
+    quickHaas: false,
+    bassPunch: true,
+    pitchProof: false,
+    talky: false,
+    limiter: true,
+    remoteBoost: true,
     monitor: false,
-    open: false
+    // UI state
+    open: false,
+    minimized: false,
+    tuningOpen: false,
+    posX: null,
+    posY: null,
+    fabX: null,
+    fabY: null
   };
 
-  function clamp(n, min, max) { return Math.max(min, Math.min(max, Number(n) || 0)); }
+  function clamp(n, min, max) {
+    var v = Number(n);
+    if (isNaN(v)) v = min;
+    return Math.max(min, Math.min(max, v));
+  }
 
   function loadSettings() {
     var s = {};
@@ -218,14 +256,42 @@ const String _script = r'''
     ctx: null,
     src: null,
     hp: null,
+    mud: null,
+    presence: null,
+    air: null,
     bass: null,
+    pitchTilt: null,
+    analyser: null,
+    gateGain: null,
     gain: null,
+    shaper: null,
     comp: null,
+    dryGain: null,
+    haasDelay: null,
+    haasGain: null,
+    merger: null,
     limiter: null,
     dest: null,
     monitorGain: null,
-    stream: null
+    stream: null,
+    gateBuf: null,
+    gateHoldUntil: 0
   };
+
+  function makeSaturationCurve(drive) {
+    var n = 2048;
+    var curve = new Float32Array(n);
+    var k = clamp(drive, 0, 12);
+    for (var i = 0; i < n; i++) {
+      var x = (i * 2) / n - 1;
+      if (k <= 0.01) {
+        curve[i] = x;
+      } else {
+        curve[i] = Math.tanh(x * (1 + k * 0.45)) / Math.tanh(1 + k * 0.45);
+      }
+    }
+    return curve;
+  }
 
   function getCtx() {
     if (!audio.ctx) {
@@ -239,42 +305,103 @@ const String _script = r'''
     return audio.ctx;
   }
 
+  function disconnectGraph() {
+    var nodes = [
+      audio.src, audio.hp, audio.mud, audio.presence, audio.air,
+      audio.bass, audio.pitchTilt, audio.analyser, audio.gateGain,
+      audio.gain, audio.shaper, audio.comp, audio.dryGain,
+      audio.haasDelay, audio.haasGain, audio.merger,
+      audio.limiter, audio.dest, audio.monitorGain
+    ];
+    for (var i = 0; i < nodes.length; i++) {
+      try { if (nodes[i]) nodes[i].disconnect(); } catch (e) {}
+    }
+    audio.src = audio.hp = audio.mud = audio.presence = audio.air = null;
+    audio.bass = audio.pitchTilt = audio.analyser = audio.gateGain = null;
+    audio.gain = audio.shaper = audio.comp = audio.dryGain = null;
+    audio.haasDelay = audio.haasGain = audio.merger = null;
+    audio.limiter = audio.dest = audio.monitorGain = null;
+  }
+
+  function effectiveMicGain() {
+    var base = clamp(settings.mic, 0.5, 8.0);
+    if (settings.godmode) return clamp(Math.max(base, 5.5), 0.5, 8.0);
+    if (settings.vecnaOg) return base;
+    if (settings.talky) return clamp(Math.min(base, 2.4), 0.5, 8.0);
+    return 1.0;
+  }
+
   function applyAudioSettings() {
     var ctx = audio.ctx;
     if (!ctx) return;
     var now = ctx.currentTime;
-    var mic = clamp(settings.mic, 0.5, 4);
-    var bass = clamp(settings.bass, -6, 12);
-    var out = clamp(settings.out, 1, 4);
 
-    if (audio.gain) audio.gain.gain.setTargetAtTime(mic, now, 0.02);
-    if (audio.bass) audio.bass.gain.setTargetAtTime(bass, now, 0.02);
+    var clarityOn = !!settings.clarityEq || !!settings.vecnaOg || !!settings.talky;
+    var clarityBoost = clarityOn ? clamp(settings.clarity, 0, 10) : 0;
+    var bassVal = settings.bassPunch ? clamp(settings.bass, -6, 14) : 0;
+    var micVal = effectiveMicGain();
+    var compOn = !!settings.vecnaOg || !!settings.godmode || !!settings.talky;
+
+    if (audio.hp) {
+      audio.hp.frequency.setTargetAtTime(clarityOn ? 105 : 60, now, 0.02);
+    }
+    if (audio.mud) {
+      audio.mud.gain.setTargetAtTime(clarityOn ? -3.5 : 0, now, 0.02);
+    }
+    if (audio.presence) {
+      audio.presence.gain.setTargetAtTime(clarityBoost, now, 0.02);
+    }
+    if (audio.air) {
+      audio.air.gain.setTargetAtTime(clarityOn ? Math.min(4, clarityBoost * 0.45) : 0, now, 0.02);
+    }
+    if (audio.bass) {
+      audio.bass.gain.setTargetAtTime(bassVal, now, 0.02);
+    }
+    if (audio.pitchTilt) {
+      audio.pitchTilt.gain.setTargetAtTime(settings.pitchProof ? 4.5 : 0, now, 0.02);
+      audio.pitchTilt.frequency.setTargetAtTime(settings.pitchProof ? 950 : 1000, now, 0.02);
+    }
+    if (audio.gain) {
+      audio.gain.gain.setTargetAtTime(micVal, now, 0.02);
+    }
+    if (audio.shaper) {
+      var drive = settings.godmode ? 5.5 : (settings.vecnaOg ? 1.6 : 0);
+      audio.shaper.curve = makeSaturationCurve(drive);
+    }
     if (audio.comp) {
-      audio.comp.threshold.setTargetAtTime(settings.compressor ? -26 : 0, now, 0.02);
-      audio.comp.ratio.setTargetAtTime(settings.compressor ? 8 : 1, now, 0.02);
-      audio.comp.knee.setTargetAtTime(settings.compressor ? 18 : 0, now, 0.02);
+      audio.comp.threshold.setTargetAtTime(
+        settings.godmode ? -34 : (compOn ? -24 : 0),
+        now,
+        0.02
+      );
+      audio.comp.ratio.setTargetAtTime(
+        settings.godmode ? 12 : (compOn ? 7 : 1),
+        now,
+        0.02
+      );
+      audio.comp.knee.setTargetAtTime(compOn ? 14 : 0, now, 0.02);
+    }
+    if (audio.haasDelay && audio.haasGain) {
+      var delayTime = settings.quickHaas ? 0.018 : (settings.wider ? 0.011 : 0.0);
+      var wet = (settings.quickHaas || settings.wider) ? 0.85 : 0.0;
+      audio.haasDelay.delayTime.setTargetAtTime(delayTime, now, 0.02);
+      audio.haasGain.gain.setTargetAtTime(wet, now, 0.02);
+      if (audio.dryGain) {
+        audio.dryGain.gain.setTargetAtTime((settings.quickHaas || settings.wider) ? 0.9 : 1.0, now, 0.02);
+      }
     }
     if (audio.limiter) {
-      audio.limiter.threshold.setTargetAtTime(-1.5, now, 0.02);
-      audio.limiter.ratio.setTargetAtTime(20, now, 0.02);
+      audio.limiter.threshold.setTargetAtTime(settings.limiter ? -1.0 : 0, now, 0.02);
+      audio.limiter.ratio.setTargetAtTime(settings.limiter ? 20 : 1, now, 0.02);
+    }
+    if (audio.gateGain && !settings.noiseGate) {
+      audio.gateGain.gain.setTargetAtTime(1.0, now, 0.03);
     }
     if (audio.monitorGain) {
-      audio.monitorGain.gain.setTargetAtTime(settings.monitor ? 0.65 : 0, now, 0.05);
+      audio.monitorGain.gain.setTargetAtTime(settings.monitor ? 0.55 : 0, now, 0.04);
     }
 
-    // Remote voice elements (best effort). Discord may use <audio> or WebAudio.
-    var els = document.querySelectorAll('audio');
-    for (var i = 0; i < els.length; i++) {
-      hookRemoteAudio(els[i], out);
-    }
-  }
-
-  function disconnectGraph() {
-    var nodes = [audio.src, audio.hp, audio.bass, audio.gain, audio.comp, audio.limiter, audio.dest, audio.monitorGain];
-    for (var i = 0; i < nodes.length; i++) {
-      try { if (nodes[i]) nodes[i].disconnect(); } catch (e) {}
-    }
-    audio.src = audio.hp = audio.bass = audio.gain = audio.comp = audio.limiter = audio.dest = audio.monitorGain = null;
+    updateRemoteGains();
   }
 
   function buildMicGraph(stream) {
@@ -287,66 +414,156 @@ const String _script = r'''
 
     var hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 75;
+    hp.frequency.value = 105;
+
+    var mud = ctx.createBiquadFilter();
+    mud.type = 'peaking';
+    mud.frequency.value = 320;
+    mud.Q.value = 1.2;
+    mud.gain.value = -3.5;
+
+    var presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3400;
+    presence.Q.value = 1.1;
+    presence.gain.value = 5;
+
+    var air = ctx.createBiquadFilter();
+    air.type = 'highshelf';
+    air.frequency.value = 8000;
+    air.gain.value = 2.5;
 
     var bass = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
-    bass.frequency.value = 180;
+    bass.frequency.value = 160;
+    bass.gain.value = 4;
+
+    var pitchTilt = ctx.createBiquadFilter();
+    pitchTilt.type = 'peaking';
+    pitchTilt.frequency.value = 950;
+    pitchTilt.Q.value = 0.8;
+    pitchTilt.gain.value = 0;
+
+    var analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+
+    var gateGain = ctx.createGain();
+    gateGain.gain.value = 1.0;
 
     var gain = ctx.createGain();
-    gain.gain.value = clamp(settings.mic, 0.5, 4);
+    gain.gain.value = effectiveMicGain();
+
+    var shaper = ctx.createWaveShaper();
+    shaper.oversample = '2x';
+    shaper.curve = makeSaturationCurve(0);
 
     var comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = settings.compressor ? -26 : 0;
-    comp.knee.value = settings.compressor ? 18 : 0;
-    comp.ratio.value = settings.compressor ? 8 : 1;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.25;
+    comp.threshold.value = -24;
+    comp.knee.value = 14;
+    comp.ratio.value = 7;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.18;
 
-    // Safety limiter so 400% boost does not hard-clip.
+    // Stereo widener / Haas stage
+    var dryGain = ctx.createGain();
+    dryGain.gain.value = 1.0;
+    var haasDelay = ctx.createDelay(0.05);
+    haasDelay.delayTime.value = 0;
+    var haasGain = ctx.createGain();
+    haasGain.gain.value = 0;
+    var merger = ctx.createChannelMerger(2);
+
+    // Brickwall safety limiter
     var limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -1.5;
+    limiter.threshold.value = -1.0;
     limiter.knee.value = 0;
     limiter.ratio.value = 20;
     limiter.attack.value = 0.001;
-    limiter.release.value = 0.1;
+    limiter.release.value = 0.08;
 
     var dest = ctx.createMediaStreamDestination();
+    dest.channelCount = 2;
 
-    // Optional local monitoring. Headphones only.
     var monitorGain = ctx.createGain();
-    monitorGain.gain.value = settings.monitor ? 0.65 : 0;
+    monitorGain.gain.value = settings.monitor ? 0.55 : 0;
+
+    src.connect(hp);
+    hp.connect(mud);
+    mud.connect(presence);
+    presence.connect(air);
+    air.connect(bass);
+    bass.connect(pitchTilt);
+    pitchTilt.connect(analyser);
+    analyser.connect(gateGain);
+    gateGain.connect(gain);
+    gain.connect(shaper);
+    shaper.connect(comp);
+
+    comp.connect(dryGain);
+    comp.connect(haasDelay);
+    haasDelay.connect(haasGain);
+
+    dryGain.connect(merger, 0, 0);
+    dryGain.connect(merger, 0, 1);
+    haasGain.connect(merger, 0, 1);
+
+    merger.connect(limiter);
+    limiter.connect(dest);
     limiter.connect(monitorGain);
     monitorGain.connect(ctx.destination);
 
-    src.connect(hp);
-    hp.connect(bass);
-    bass.connect(gain);
-    gain.connect(comp);
-    comp.connect(limiter);
-    limiter.connect(dest);
-
     audio.src = src;
     audio.hp = hp;
+    audio.mud = mud;
+    audio.presence = presence;
+    audio.air = air;
     audio.bass = bass;
+    audio.pitchTilt = pitchTilt;
+    audio.analyser = analyser;
+    audio.gateGain = gateGain;
     audio.gain = gain;
+    audio.shaper = shaper;
     audio.comp = comp;
+    audio.dryGain = dryGain;
+    audio.haasDelay = haasDelay;
+    audio.haasGain = haasGain;
+    audio.merger = merger;
     audio.limiter = limiter;
     audio.dest = dest;
     audio.monitorGain = monitorGain;
     audio.stream = stream;
+    audio.gateBuf = new Uint8Array(analyser.fftSize);
 
     applyAudioSettings();
     return dest.stream;
   }
 
-  // Hook remote voice <audio> elements with a WebAudio gain node so the
-  // "Voice" slider can boost incoming audio above 100%.
+  // Real-time noise gate tick (35ms)
+  setInterval(function () {
+    if (!window.__vecnaInVoice || !settings.noiseGate || !audio.analyser || !audio.gateGain || !audio.ctx) {
+      return;
+    }
+    var buf = audio.gateBuf;
+    if (!buf) return;
+    audio.analyser.getByteTimeDomainData(buf);
+    var sumSq = 0;
+    for (var i = 0; i < buf.length; i++) {
+      var sample = (buf[i] - 128) / 128;
+      sumSq += sample * sample;
+    }
+    var rms = Math.sqrt(sumSq / buf.length);
+    var db = 20 * Math.log10(Math.max(rms, 1e-5));
+    var thresh = clamp(settings.gateDb, -65, -22);
+    var nowMs = Date.now();
+    if (db >= thresh) {
+      audio.gateHoldUntil = nowMs + 260;
+    }
+    var target = nowMs <= audio.gateHoldUntil ? 1.0 : 0.05;
+    audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.025);
+  }, 35);
+
   function hookRemoteAudio(el, out) {
     if (!el || el.__vecnaAudioHooked) return;
-
-    // Only hook real voice streams. Hooking a normal cross-origin <audio>
-    // (notification sounds, music) through WebAudio can silence it.
     var stream = null;
     try { stream = el.srcObject; } catch (e) {}
     var isVoiceStream = false;
@@ -367,19 +584,19 @@ const String _script = r'''
       el.__vecnaAudioHooked = true;
       el.__vecnaAudioGain = gain;
     } catch (e) {
-      // Fallback: standard volume (max 100%).
       try { el.volume = Math.min(1, out); } catch (e2) {}
       el.__vecnaAudioHooked = 'fallback';
     }
   }
 
   function updateRemoteGains() {
-    var out = clamp(settings.out, 1, 4);
+    var out = settings.remoteBoost ? clamp(settings.out, 1, 5) : 1.0;
+    var ctx = getCtx();
     var els = document.querySelectorAll('audio');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (el.__vecnaAudioGain) {
-        try { el.__vecnaAudioGain.gain.setTargetAtTime(out, getCtx().currentTime, 0.03); } catch (e) {}
+      if (el.__vecnaAudioGain && ctx) {
+        try { el.__vecnaAudioGain.gain.setTargetAtTime(out, ctx.currentTime, 0.03); } catch (e) {}
       } else if (el.__vecnaAudioHooked) {
         try { el.volume = Math.min(1, out); } catch (e) {}
       } else {
@@ -388,6 +605,7 @@ const String _script = r'''
     }
   }
 
+  var voiceSessionId = 0;
   var origGetUserMedia = null;
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -396,16 +614,46 @@ const String _script = r'''
         var wantsAudio = !!(constraints && constraints.audio);
         if (!wantsAudio) return stream;
         try {
+          var prevStream = audio.stream;
+          var mySession = ++voiceSessionId;
           var processed = buildMicGraph(stream);
+          if (prevStream && prevStream !== stream) {
+            try {
+              prevStream.getAudioTracks().forEach(function (t) {
+                if (t.readyState === 'live') t.stop();
+              });
+            } catch (eStopPrev) {}
+          }
           var outTracks = processed.getAudioTracks().concat(stream.getVideoTracks());
           var output = new MediaStream(outTracks);
           window.__vecnaInVoice = true;
 
+          function markVoiceEnded() {
+            if (voiceSessionId !== mySession) return;
+            window.__vecnaInVoice = false;
+            disconnectGraph();
+            audio.stream = null;
+            updatePanel();
+          }
+
           stream.getAudioTracks().forEach(function (track) {
-            track.addEventListener('ended', function () {
-              window.__vecnaInVoice = false;
-              updatePanel();
-            });
+            track.addEventListener('ended', markVoiceEnded);
+          });
+
+          output.getAudioTracks().forEach(function (outTrack) {
+            outTrack.addEventListener('ended', markVoiceEnded);
+            if (typeof outTrack.stop === 'function') {
+              var origStop = outTrack.stop.bind(outTrack);
+              outTrack.stop = function () {
+                origStop();
+                try {
+                  stream.getAudioTracks().forEach(function (t) {
+                    if (t.readyState === 'live') t.stop();
+                  });
+                } catch (eStopRaw) {}
+                markVoiceEnded();
+              };
+            }
           });
 
           settings.open = true;
@@ -424,6 +672,7 @@ const String _script = r'''
   }
 
   setInterval(function () {
+    checkLoginState();
     updateRemoteGains();
     if (window.__vecnaInVoice && !document.getElementById('vecna-loud-root')) {
       buildPanel();
@@ -431,11 +680,174 @@ const String _script = r'''
   }, 2000);
 
   // ---------------------------------------------------------------------
-  // 3. LOUD PANEL UI
+  // 3. DRAGGABLE VECNA // CORD UI (MATCHING SCREENSHOT AESTHETIC)
   // ---------------------------------------------------------------------
+  var MODULES = [
+    {
+      section: '✦ 121 / LOUD & CLARITY',
+      sub: 'high-output studio voice chain',
+      items: [
+        { key: 'vecnaOg', name: 'VECNA OG', tag: '[DSP PRESET]', desc: 'loud + broadcast compression' },
+        { key: 'godmode', name: 'GODMODE 800%', tag: '[EXTREME AMP]', desc: 'max preamp + soft-clip drive' },
+        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[DE-MUD FILTER]', desc: 'cuts rumble, boosts vocal crispness' },
+        { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' }
+      ]
+    },
+    {
+      section: '✦ SPATIAL / VOICE FX',
+      sub: 'wider · pitchproof · quickhaas · bass',
+      items: [
+        { key: 'wider', name: 'WIDER', tag: '[STEREO FX]', desc: 'stereo width expansion' },
+        { key: 'pitchProof', name: 'PITCHPROOF', tag: '[TONE SHAPER]', desc: 'thickens thin mic mid-range' },
+        { key: 'quickHaas', name: 'QUICK HAAS', tag: '[3D HAAS]', desc: '18ms stereo presence layer' },
+        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch' }
+      ]
+    },
+    {
+      section: '✦ TALK SET & SAFETY',
+      sub: 'clean vocal talk preset & remote boost',
+      items: [
+        { key: 'talky', name: 'TALKY', tag: '[CLEAN TALK]', desc: 'clear natural talk preset' },
+        { key: 'limiter', name: 'SAFETY LIMITER', tag: '[ANTI-CLIP]', desc: 'stops crackling at max gain' },
+        { key: 'remoteBoost', name: 'VC VOICE BOOST', tag: '[REMOTE GAIN]', desc: 'boosts incoming VC up to 500%' },
+        { key: 'monitor', name: 'MIC MONITOR', tag: '[HEADPHONES]', desc: 'hear your processed mic live' }
+      ]
+    }
+  ];
+
   var panelEl = null;
 
   function pct(v) { return Math.round((Number(v) || 0) * 100) + '%'; }
+
+  function activeModuleCount() {
+    var count = 0;
+    for (var s = 0; s < MODULES.length; s++) {
+      var list = MODULES[s].items;
+      for (var i = 0; i < list.length; i++) {
+        if (settings[list[i].key]) count++;
+      }
+    }
+    return count;
+  }
+
+  function clampRectPosition(el, x, y, fallbackW, fallbackH) {
+    var w = (el && el.offsetWidth) || fallbackW;
+    var h = (el && el.offsetHeight) || fallbackH;
+    var maxX = Math.max(8, window.innerWidth - w - 8);
+    var maxY = Math.max(8, window.innerHeight - h - 8);
+    return {
+      x: clamp(x, 8, maxX),
+      y: clamp(y, 8, maxY)
+    };
+  }
+
+  function applyPanelPosition() {
+    if (!panelEl) return;
+    if (settings.posX === null || settings.posY === null) {
+      var defaultX = Math.max(12, window.innerWidth - 358);
+      var defaultY = 48;
+      var c0 = clampRectPosition(panelEl, defaultX, defaultY, 342, 520);
+      panelEl.style.left = c0.x + 'px';
+      panelEl.style.top = c0.y + 'px';
+      return;
+    }
+    var c = clampRectPosition(panelEl, settings.posX, settings.posY, 342, 520);
+    panelEl.style.left = c.x + 'px';
+    panelEl.style.top = c.y + 'px';
+  }
+
+  function applyFabPosition() {
+    var fab = document.getElementById('vecna-loud-fab');
+    if (!fab) return;
+    if (settings.fabX === null || settings.fabY === null) {
+      var defX = Math.max(8, window.innerWidth - 66);
+      var defY = Math.max(16, Math.round(window.innerHeight * 0.45));
+      var c0 = clampRectPosition(fab, defX, defY, 50, 50);
+      fab.style.left = c0.x + 'px';
+      fab.style.top = c0.y + 'px';
+      return;
+    }
+    var c = clampRectPosition(fab, settings.fabX, settings.fabY, 50, 50);
+    fab.style.left = c.x + 'px';
+    fab.style.top = c.y + 'px';
+  }
+
+  function makeDraggable(el, handle, options) {
+    var dragging = false;
+    var moved = false;
+    var startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    var opts = options || {};
+
+    function onStart(clientX, clientY, target) {
+      if (opts.ignoreButtons && target && target.closest && target.closest('button')) return;
+      dragging = true;
+      moved = false;
+      var rect = el.getBoundingClientRect();
+      startX = clientX;
+      startY = clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      el.classList.add('vc-dragging');
+    }
+
+    function onMove(clientX, clientY) {
+      if (!dragging) return;
+      var dx = clientX - startX;
+      var dy = clientY - startY;
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
+      if (!moved) return;
+      var clamped = clampRectPosition(el, origLeft + dx, origTop + dy, opts.w || 342, opts.h || 520);
+      el.style.left = clamped.x + 'px';
+      el.style.top = clamped.y + 'px';
+      if (opts.xKey) settings[opts.xKey] = clamped.x;
+      if (opts.yKey) settings[opts.yKey] = clamped.y;
+    }
+
+    function onEnd() {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('vc-dragging');
+      if (moved) {
+        saveSettings();
+      } else if (opts.onClick) {
+        opts.onClick();
+      }
+    }
+
+    if (window.PointerEvent) {
+      handle.addEventListener('pointerdown', function (ev) {
+        if (ev.button && ev.button !== 0) return;
+        onStart(ev.clientX, ev.clientY, ev.target);
+        if (dragging && handle.setPointerCapture) {
+          try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+        }
+      });
+      window.addEventListener('pointermove', function (ev) {
+        if (dragging) onMove(ev.clientX, ev.clientY);
+      });
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+    } else {
+      handle.addEventListener('mousedown', function (ev) {
+        onStart(ev.clientX, ev.clientY, ev.target);
+      });
+      window.addEventListener('mousemove', function (ev) {
+        if (dragging) onMove(ev.clientX, ev.clientY);
+      });
+      window.addEventListener('mouseup', onEnd);
+      handle.addEventListener('touchstart', function (ev) {
+        if (ev.touches && ev.touches[0]) {
+          onStart(ev.touches[0].clientX, ev.touches[0].clientY, ev.target);
+        }
+      }, { passive: true });
+      window.addEventListener('touchmove', function (ev) {
+        if (dragging && ev.touches && ev.touches[0]) {
+          onMove(ev.touches[0].clientX, ev.touches[0].clientY);
+        }
+      }, { passive: true });
+      window.addEventListener('touchend', onEnd);
+    }
+  }
 
   function buildPanel() {
     if (document.getElementById('vecna-loud-root')) return;
@@ -445,54 +857,125 @@ const String _script = r'''
     root.id = 'vecna-loud-root';
 
     var css = '';
-    css += '#vecna-loud-root, #vecna-loud-root * { box-sizing: border-box; }';
-    css += '#vecna-loud-fab { position: fixed; right: 18px; bottom: 86px; z-index: 2147483646; width: 52px; height: 52px; border: 0; border-radius: 50%; background: #5865F2; color: #fff; font-size: 22px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }';
-    css += '#vecna-loud-fab:hover { background: #4752C4; }';
-    css += '#vecna-loud-panel { position: fixed; right: 18px; bottom: 148px; z-index: 2147483647; width: 310px; max-width: calc(100vw - 24px); padding: 14px; border-radius: 14px; background: #1e1f22; color: #f2f3f5; font-family: "gg sans", "Segoe UI", Roboto, Arial, sans-serif; box-shadow: 0 16px 48px rgba(0,0,0,.6); border: 1px solid #3a3d44; display: none; }';
-    css += '#vecna-loud-panel.vecna-open { display: block; }';
-    css += '#vecna-loud-panel h3 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }';
-    css += '#vecna-loud-panel .vecna-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }';
-    css += '#vecna-loud-close { border: 0; background: transparent; color: #b5bac1; font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px; }';
-    css += '#vecna-loud-status { font-size: 11.5px; color: #b5bac1; background: #2b2d31; border: 1px solid #3a3d44; border-radius: 8px; padding: 7px 9px; margin-bottom: 12px; }';
-    css += '#vecna-loud-status.vecna-active { color: #3ddc84; border-color: #1f6f43; }';
-    css += '#vecna-loud-panel label.vecna-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #dbdee1; margin: 10px 0 5px; font-weight: 600; }';
-    css += '#vecna-loud-panel label.vecna-row output { color: #a9b0fa; font-weight: 700; }';
-    css += '#vecna-loud-panel input[type=range] { width: 100%; accent-color: #5865F2; height: 18px; cursor: pointer; }';
-    css += '#vecna-loud-panel .vecna-checks { display: flex; gap: 14px; margin: 10px 0 4px; flex-wrap: wrap; }';
-    css += '#vecna-loud-panel .vecna-checks label { font-size: 12px; color: #dbdee1; display: flex; gap: 6px; align-items: center; cursor: pointer; }';
-    css += '#vecna-loud-panel .vecna-presets { display: flex; gap: 8px; margin: 12px 0 8px; }';
-    css += '#vecna-loud-panel .vecna-presets button { flex: 1; border: 1px solid #4a4e57; background: #2b2d31; color: #f2f3f5; border-radius: 8px; padding: 7px 0; font-size: 11.5px; font-weight: 700; cursor: pointer; }';
-    css += '#vecna-loud-panel .vecna-presets button:hover { background: #3a3d44; }';
-    css += '#vecna-loud-panel .vecna-presets button.vecna-on { background: #5865F2; border-color: #5865F2; }';
-    css += '#vecna-loud-panel .vecna-footer { display: flex; gap: 8px; margin-top: 10px; }';
-    css += '#vecna-loud-panel .vecna-footer button { flex: 1; border: 0; border-radius: 8px; padding: 8px 0; font-size: 11.5px; font-weight: 700; cursor: pointer; }';
-    css += '#vecna-loud-reload { background: #3a3d44; color: #f2f3f5; }';
-    css += '#vecna-loud-logout { background: #da373c; color: #fff; }';
-    css += '#vecna-loud-panel .vecna-hint { margin: 9px 0 0; font-size: 10.5px; color: #7a7f88; line-height: 1.35; }';
+    css += '#vecna-loud-root, #vecna-loud-root * { box-sizing: border-box; font-family: "Consolas", "Segoe UI", Roboto, monospace; }';
+    css += '#vecna-loud-fab { position: fixed; left: 16px; top: 45%; z-index: 2147483646; width: 50px; height: 50px; padding: 9px; border: 1.5px solid #dc143c; border-radius: 14px; background: #2347e8; color: #fff; cursor: grab; box-shadow: 0 8px 26px rgba(0,0,0,0.6), 0 0 14px rgba(220,20,60,0.45); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; transition: transform .12s, box-shadow .15s; }';
+    css += '#vecna-loud-fab:hover { transform: scale(1.06); box-shadow: 0 10px 30px rgba(0,0,0,0.7), 0 0 18px rgba(225,29,56,0.65); }';
+    css += '#vecna-loud-fab.vc-dragging { cursor: grabbing; transform: scale(1.04); opacity: 0.92; }';
+    css += '#vecna-loud-fab svg { width: 100%; height: 100%; pointer-events: none; }';
+
+    css += '#vecna-loud-panel { position: fixed; left: 20px; top: 48px; z-index: 2147483647; width: 342px; max-width: calc(100vw - 16px); max-height: calc(100vh - 24px); background: #0c0608; color: #f5e9ec; border: 1px solid #8f1123; border-radius: 4px; box-shadow: 0 20px 60px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,46,76,0.12); display: none; flex-direction: column; overflow: hidden; user-select: none; }';
+    css += '#vecna-loud-panel.vecna-open { display: flex; }';
+    css += '#vecna-loud-panel.vc-dragging { opacity: 0.94; box-shadow: 0 24px 70px rgba(217,30,54,0.35); }';
+    css += '#vecna-loud-panel.vc-min .vc-body, #vecna-loud-panel.vc-min .vc-bottom { display: none; }';
+
+    css += '.vc-titlebar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: #14080b; border-bottom: 1px solid #3d121a; cursor: move; touch-action: none; }';
+    css += '.vc-title-left { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: #b88c94; }';
+    css += '.vc-title-dot { width: 8px; height: 8px; border-radius: 50%; background: #e11d38; box-shadow: 0 0 8px #e11d38; }';
+    css += '.vc-win-btns { display: flex; gap: 6px; }';
+    css += '.vc-win-btns button { border: 0; background: transparent; color: #9c7980; font-size: 15px; line-height: 1; padding: 2px 6px; cursor: pointer; border-radius: 3px; }';
+    css += '.vc-win-btns button:hover { background: #2b0e14; color: #fff; }';
+
+    css += '.vc-hero { padding: 12px 14px 10px; background: linear-gradient(180deg, #16080c 0%, #0d0608 100%); border-bottom: 1px solid #2b1016; }';
+    css += '.vc-logo-text { text-align: center; font-size: 23px; font-weight: 900; letter-spacing: 5px; color: #e11d38; text-shadow: 0 0 18px rgba(225,29,56,0.45); margin: 2px 0 10px; }';
+    css += '.vc-renew-btn { width: 100%; border: 1px solid #b91c34; background: linear-gradient(180deg, #8b0f22 0%, #5c0815 100%); color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: 1.4px; padding: 8px 10px; border-radius: 3px; cursor: pointer; text-transform: uppercase; }';
+    css += '.vc-renew-btn:hover { background: linear-gradient(180deg, #a6142a 0%, #700a1a 100%); }';
+    css += '.vc-status-row { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; }';
+    css += '.vc-count { color: #9c7980; }';
+    css += '.vc-engine { color: #f59e0b; }';
+    css += '.vc-engine.vc-live { color: #22c55e; }';
+
+    css += '.vc-body { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }';
+    css += '.vc-body::-webkit-scrollbar { width: 5px; }';
+    css += '.vc-body::-webkit-scrollbar-thumb { background: #4c1520; border-radius: 3px; }';
+
+    css += '.vc-tuning-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; background: #170a0e; border: 1px solid #4a1520; color: #f3c4cb; padding: 7px 10px; font-size: 11px; font-weight: 800; letter-spacing: 1px; border-radius: 3px; cursor: pointer; }';
+    css += '.vc-tuning-box { display: none; background: #13080b; border: 1px solid #3a121a; border-radius: 3px; padding: 10px; gap: 8px; flex-direction: column; }';
+    css += '.vc-tuning-box.vc-show { display: flex; }';
+    css += '.vc-slider-row { display: flex; justify-content: space-between; font-size: 11px; color: #e2b8bf; font-weight: 700; }';
+    css += '.vc-slider-row output { color: #ff4764; }';
+    css += '.vc-tuning-box input[type=range] { width: 100%; accent-color: #e11d38; height: 16px; cursor: pointer; margin: 2px 0 4px; }';
+
+    css += '.vc-sec-head { padding: 6px 2px 2px; border-top: 1px solid #260d13; }';
+    css += '.vc-sec-title { font-size: 11px; font-weight: 800; letter-spacing: 1.1px; color: #e9d2d6; }';
+    css += '.vc-sec-sub { font-size: 9.8px; color: #7e5a62; margin-top: 2px; }';
+
+    css += '.vc-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #14090c; border: 1px solid #301118; border-radius: 4px; padding: 9px 10px; transition: border-color .15s, background .15s; }';
+    css += '.vc-card.vc-on { background: #1c0a10; border-color: #a8152c; box-shadow: inset 2px 0 0 #e11d38; }';
+    css += '.vc-card-info { min-width: 0; flex: 1; }';
+    css += '.vc-card-name { font-size: 12px; font-weight: 800; letter-spacing: 0.9px; color: #f5e9ec; }';
+    css += '.vc-card-meta { font-size: 9.8px; color: #8c666e; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }';
+    css += '.vc-card.vc-on .vc-card-meta { color: #d89aa4; }';
+
+    css += '.vc-switch { position: relative; width: 38px; height: 20px; border-radius: 10px; background: #261015; border: 1px solid #591b27; cursor: pointer; flex-shrink: 0; transition: background .15s; }';
+    css += '.vc-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #8c5a63; transition: transform .15s, background .15s; }';
+    css += '.vc-switch.vc-on { background: #9e1328; border-color: #ff2e4c; }';
+    css += '.vc-switch.vc-on::after { transform: translateX(18px); background: #ffffff; }';
+
+    css += '.vc-bottom { display: flex; gap: 6px; padding: 9px 10px; background: #12070a; border-top: 1px solid #3d121a; }';
+    css += '.vc-bottom button { border-radius: 3px; padding: 7px 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; text-transform: uppercase; }';
+    css += '#vc-kill-all { flex: 1.2; border: 1px solid #dc143c; background: #990f24; color: #fff; }';
+    css += '#vc-kill-all:hover { background: #b91c34; }';
+    css += '#vc-rescan { flex: 1; border: 1px solid #4a1c25; background: #1b0b0f; color: #e2b8bf; }';
+    css += '#vc-rescan:hover { background: #2a1017; }';
+    css += '#vc-logout { flex: 0.8; border: 1px solid #3a141c; background: #13080b; color: #9c7980; }';
+    css += '#vc-logout:hover { color: #fff; border-color: #8f1123; }';
+
+    var bodyHtml = '';
+    bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / EQ / GATE</span><span id="vc-tuning-arrow">▼</span></button>';
+    bodyHtml += '<div class="vc-tuning-box" id="vc-tuning-box">';
+    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">300%</output></div>';
+    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="8" step="0.1" value="3">';
+    bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+4 dB</output></div>';
+    bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="14" step="1" value="4">';
+    bodyHtml += '  <div class="vc-slider-row"><span>VOCAL CLARITY</span><output id="vc-clarity-out">+5 dB</output></div>';
+    bodyHtml += '  <input id="vc-clarity" type="range" min="0" max="10" step="0.5" value="5">';
+    bodyHtml += '  <div class="vc-slider-row"><span>NOISE GATE THRESHOLD</span><output id="vc-gate-out">-48 dB</output></div>';
+    bodyHtml += '  <input id="vc-gate" type="range" min="-65" max="-22" step="1" value="-48">';
+    bodyHtml += '  <div class="vc-slider-row"><span>INCOMING VC BOOST</span><output id="vc-out-out">175%</output></div>';
+    bodyHtml += '  <input id="vc-out" type="range" min="1" max="5" step="0.1" value="1.75">';
+    bodyHtml += '</div>';
+
+    for (var s = 0; s < MODULES.length; s++) {
+      var sec = MODULES[s];
+      bodyHtml += '<div class="vc-sec-head"><div class="vc-sec-title">' + sec.section + '</div><div class="vc-sec-sub">' + sec.sub + '</div></div>';
+      for (var i = 0; i < sec.items.length; i++) {
+        var it = sec.items[i];
+        bodyHtml += '<div class="vc-card" data-vc-card="' + it.key + '">';
+        bodyHtml += '  <div class="vc-card-info">';
+        bodyHtml += '    <div class="vc-card-name">' + it.name + '</div>';
+        bodyHtml += '    <div class="vc-card-meta" data-vc-meta="' + it.key + '">○ STANDBY ' + it.tag + ' · ' + it.desc + '</div>';
+        bodyHtml += '  </div>';
+        bodyHtml += '  <div class="vc-switch" role="switch" tabindex="0" data-vc-toggle="' + it.key + '"></div>';
+        bodyHtml += '</div>';
+      }
+    }
+
+    var fabSvg = '<svg viewBox="26 0 150 200" aria-hidden="true">';
+    fabSvg += '<polygon points="96,8 126,8 99,94 90,112 36,112" fill="#ffffff"/>';
+    fabSvg += '<polygon points="126,8 156,8 108,76 166,76 120,131.6 99,94" fill="#c9d8ff"/>';
+    fabSvg += '<polygon points="99,94 120,131.6 70,192 90,112" fill="#8fa8f5"/>';
+    fabSvg += '<polygon points="126,8 99,94 108,76" fill="#e6eeff"/>';
+    fabSvg += '</svg>';
 
     var html = '';
     html += '<style>' + css + '</style>';
-    html += '<button id="vecna-loud-fab" title="Vecna Loud panel">🔊</button>';
-    html += '<section id="vecna-loud-panel" aria-label="Vecna Loud">';
-    html += '  <div class="vecna-head"><h3>🔊 Vecna Loud</h3><button id="vecna-loud-close" title="Close">×</button></div>';
-    html += '  <div id="vecna-loud-status">Join a voice channel to activate mic boost.</div>';
-    html += '  <label class="vecna-row" for="vecna-mic">Mic boost <output id="vecna-mic-out">250%</output></label>';
-    html += '  <input id="vecna-mic" type="range" min="0.5" max="4" step="0.05" value="2.5">';
-    html += '  <label class="vecna-row" for="vecna-bass">Bass <output id="vecna-bass-out">0 dB</output></label>';
-    html += '  <input id="vecna-bass" type="range" min="-6" max="12" step="1" value="0">';
-    html += '  <label class="vecna-row" for="vecna-out">Voice loudness <output id="vecna-out-out">100%</output></label>';
-    html += '  <input id="vecna-out" type="range" min="1" max="4" step="0.05" value="1">';
-    html += '  <div class="vecna-checks">';
-    html += '    <label><input id="vecna-comp" type="checkbox" checked> Compressor</label>';
-    html += '    <label><input id="vecna-monitor" type="checkbox"> Monitor mic</label>';
+    html += '<div id="vecna-loud-fab" role="button" tabindex="0" title="VECNA // CORD (Drag or Tap)">' + fabSvg + '</div>';
+    html += '<section id="vecna-loud-panel" aria-label="VECNA // CORD">';
+    html += '  <div class="vc-titlebar" id="vc-drag-handle">';
+    html += '    <div class="vc-title-left"><span class="vc-title-dot"></span><span>VECNA // CORD</span></div>';
+    html += '    <div class="vc-win-btns"><button id="vc-min-btn" title="Minimize">—</button><button id="vc-close-btn" title="Close">×</button></div>';
     html += '  </div>';
-    html += '  <div class="vecna-presets">';
-    html += '    <button data-vecna-preset="normal">Normal</button>';
-    html += '    <button data-vecna-preset="loud" class="vecna-on">Loud</button>';
-    html += '    <button data-vecna-preset="max">Max</button>';
+    html += '  <div class="vc-hero">';
+    html += '    <div class="vc-logo-text">VECNA CORD</div>';
+    html += '    <button class="vc-renew-btn" id="vc-max-loud-btn">⚡ MAX LOUD + CRYSTAL VOICE</button>';
+    html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 12 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
     html += '  </div>';
-    html += '  <div class="vecna-footer"><button id="vecna-loud-reload">Reload</button><button id="vecna-loud-logout">Logout</button></div>';
-    html += '  <p class="vecna-hint">Mic processing starts when you join a voice channel. Monitor mic only with headphones.</p>';
+    html += '  <div class="vc-body">' + bodyHtml + '</div>';
+    html += '  <div class="vc-bottom">';
+    html += '    <button id="vc-kill-all">⚠ KILL ALL</button>';
+    html += '    <button id="vc-rescan">↻ RESCAN</button>';
+    html += '    <button id="vc-logout">LOGOUT</button>';
+    html += '  </div>';
     html += '</section>';
 
     root.innerHTML = html;
@@ -500,80 +983,140 @@ const String _script = r'''
     panelEl = document.getElementById('vecna-loud-panel');
 
     var fab = document.getElementById('vecna-loud-fab');
-    var close = document.getElementById('vecna-loud-close');
-    var mic = document.getElementById('vecna-mic');
-    var bass = document.getElementById('vecna-bass');
-    var out = document.getElementById('vecna-out');
-    var comp = document.getElementById('vecna-comp');
-    var monitor = document.getElementById('vecna-monitor');
+    var dragHandle = document.getElementById('vc-drag-handle');
+    var minBtn = document.getElementById('vc-min-btn');
+    var closeBtn = document.getElementById('vc-close-btn');
+    var maxLoudBtn = document.getElementById('vc-max-loud-btn');
+    var tuningBtn = document.getElementById('vc-tuning-btn');
 
-    function setOpen(open) {
-      settings.open = !!open;
+    makeDraggable(panelEl, dragHandle, {
+      ignoreButtons: true,
+      w: 342,
+      h: 520,
+      xKey: 'posX',
+      yKey: 'posY'
+    });
+    makeDraggable(fab, fab, {
+      ignoreButtons: false,
+      w: 50,
+      h: 50,
+      xKey: 'fabX',
+      yKey: 'fabY',
+      onClick: function () {
+        settings.open = !settings.open;
+        saveSettings();
+        updatePanel();
+        if (settings.open) applyPanelPosition();
+      }
+    });
+    window.addEventListener('resize', function () {
+      applyPanelPosition();
+      applyFabPosition();
+    });
+    closeBtn.addEventListener('click', function () {
+      settings.open = false;
       saveSettings();
       updatePanel();
-    }
+    });
+    minBtn.addEventListener('click', function () {
+      settings.minimized = !settings.minimized;
+      saveSettings();
+      updatePanel();
+    });
+    tuningBtn.addEventListener('click', function () {
+      settings.tuningOpen = !settings.tuningOpen;
+      saveSettings();
+      updatePanel();
+    });
 
-    fab.addEventListener('click', function () { setOpen(!settings.open); });
-    close.addEventListener('click', function () { setOpen(false); });
-
-    mic.addEventListener('input', function () {
-      settings.mic = clamp(mic.value, 0.5, 4);
+    maxLoudBtn.addEventListener('click', function () {
+      settings.vecnaOg = true;
+      settings.godmode = true;
+      settings.clarityEq = true;
+      settings.noiseGate = true;
+      settings.bassPunch = true;
+      settings.limiter = true;
+      settings.remoteBoost = true;
+      settings.talky = false;
+      settings.mic = 6.5;
+      settings.bass = 8;
+      settings.clarity = 7.5;
+      settings.out = 3.0;
       saveSettings();
       applyAudioSettings();
       updatePanel();
     });
-    bass.addEventListener('input', function () {
-      settings.bass = clamp(bass.value, -6, 12);
-      saveSettings();
-      applyAudioSettings();
-      updatePanel();
-    });
-    out.addEventListener('input', function () {
-      settings.out = clamp(out.value, 1, 4);
-      saveSettings();
-      updateRemoteGains();
-      updatePanel();
-    });
-    comp.addEventListener('change', function () {
-      settings.compressor = comp.checked;
-      saveSettings();
-      applyAudioSettings();
-    });
-    monitor.addEventListener('change', function () {
-      settings.monitor = monitor.checked;
-      saveSettings();
-      applyAudioSettings();
-    });
 
-    var presetButtons = root.querySelectorAll('[data-vecna-preset]');
-    for (var i = 0; i < presetButtons.length; i++) {
-      presetButtons[i].addEventListener('click', function (ev) {
-        var name = ev.currentTarget.getAttribute('data-vecna-preset');
-        if (name === 'normal') {
-          settings.mic = 1; settings.bass = 0; settings.out = 1; settings.compressor = false;
-        } else if (name === 'max') {
-          settings.mic = 4; settings.bass = 10; settings.out = 3; settings.compressor = true;
-        } else {
-          settings.mic = 2.5; settings.bass = 4; settings.out = 1.75; settings.compressor = true;
+    var switches = root.querySelectorAll('[data-vc-toggle]');
+    for (var sw = 0; sw < switches.length; sw++) {
+      switches[sw].addEventListener('click', function (ev) {
+        var key = ev.currentTarget.getAttribute('data-vc-toggle');
+        settings[key] = !settings[key];
+        if (key === 'talky' && settings.talky) {
+          settings.godmode = false;
+          settings.wider = false;
+          settings.quickHaas = false;
+          settings.pitchProof = false;
+          settings.clarityEq = true;
+          settings.noiseGate = true;
+          settings.limiter = true;
+          settings.mic = 2.2;
+          settings.clarity = 5.5;
+          settings.bass = 2;
+        } else if (key === 'godmode' && settings.godmode) {
+          settings.talky = false;
+          settings.limiter = true;
+          if (settings.mic < 5.5) settings.mic = 6.0;
         }
         saveSettings();
         applyAudioSettings();
-        updateRemoteGains();
         updatePanel();
       });
     }
 
-    document.getElementById('vecna-loud-reload').addEventListener('click', function () {
-      location.reload();
-    });
-    document.getElementById('vecna-loud-logout').addEventListener('click', function () {
-      try {
-        if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
-          window.flutter_inappwebview.callHandler('VecnaLogout');
+    function bindSlider(id, key, min, max) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        settings[key] = clamp(el.value, min, max);
+        saveSettings();
+        applyAudioSettings();
+        updatePanel();
+      });
+    }
+    bindSlider('vc-mic', 'mic', 0.5, 8);
+    bindSlider('vc-bass', 'bass', -6, 14);
+    bindSlider('vc-clarity', 'clarity', 0, 10);
+    bindSlider('vc-gate', 'gateDb', -65, -22);
+    bindSlider('vc-out', 'out', 1, 5);
+
+    document.getElementById('vc-kill-all').addEventListener('click', function () {
+      for (var s = 0; s < MODULES.length; s++) {
+        for (var i = 0; i < MODULES[s].items.length; i++) {
+          settings[MODULES[s].items[i].key] = false;
         }
-      } catch (e) {}
+      }
+      settings.mic = 1.0;
+      settings.bass = 0;
+      settings.clarity = 0;
+      settings.out = 1.0;
+      saveSettings();
+      applyAudioSettings();
+      updatePanel();
     });
 
+    document.getElementById('vc-rescan').addEventListener('click', function () {
+      applyAudioSettings();
+      updateRemoteGains();
+      updatePanel();
+    });
+
+    document.getElementById('vc-logout').addEventListener('click', function () {
+      safeLogout();
+    });
+
+    applyPanelPosition();
+    applyFabPosition();
     updatePanel();
   }
 
@@ -581,51 +1124,63 @@ const String _script = r'''
     if (!panelEl) panelEl = document.getElementById('vecna-loud-panel');
     if (!panelEl) return;
 
-    if (settings.open) panelEl.classList.add('vecna-open');
-    else panelEl.classList.remove('vecna-open');
+    panelEl.classList.toggle('vecna-open', !!settings.open);
+    panelEl.classList.toggle('vc-min', !!settings.minimized);
 
-    var status = document.getElementById('vecna-loud-status');
-    if (status) {
+    var tBox = document.getElementById('vc-tuning-box');
+    var tArrow = document.getElementById('vc-tuning-arrow');
+    if (tBox) tBox.classList.toggle('vc-show', !!settings.tuningOpen);
+    if (tArrow) tArrow.textContent = settings.tuningOpen ? '▲' : '▼';
+
+    var countEl = document.getElementById('vc-active-count');
+    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 12 ACTIVE ]';
+
+    var engEl = document.getElementById('vc-engine-status');
+    if (engEl) {
       if (window.__vecnaInVoice) {
-        status.textContent = 'Mic boost active — live in voice.';
-        status.classList.add('vecna-active');
+        engEl.textContent = '● WEBAUDIO ENGINE HOOKED';
+        engEl.classList.add('vc-live');
       } else if (TOKEN && location.pathname === '/login') {
-        status.textContent = 'Token login failed. Tap Logout and try a fresh token.';
-        status.classList.remove('vecna-active');
+        engEl.textContent = '⚠ TOKEN EXPIRED — LOGOUT';
+        engEl.classList.remove('vc-live');
       } else {
-        status.textContent = 'Join a voice channel to activate mic boost.';
-        status.classList.remove('vecna-active');
+        engEl.textContent = '○ JOIN VC TO HOOK';
+        engEl.classList.remove('vc-live');
       }
     }
 
-    var mic = document.getElementById('vecna-mic');
-    var bass = document.getElementById('vecna-bass');
-    var out = document.getElementById('vecna-out');
-    var comp = document.getElementById('vecna-comp');
-    var monitor = document.getElementById('vecna-monitor');
-
-    if (mic) mic.value = settings.mic;
-    if (bass) bass.value = settings.bass;
-    if (out) out.value = settings.out;
-    if (comp) comp.checked = !!settings.compressor;
-    if (monitor) monitor.checked = !!settings.monitor;
-
-    var micOut = document.getElementById('vecna-mic-out');
-    var bassOut = document.getElementById('vecna-bass-out');
-    var outOut = document.getElementById('vecna-out-out');
-    if (micOut) micOut.textContent = pct(settings.mic);
-    if (bassOut) bassOut.textContent = Math.round(settings.bass) + ' dB';
-    if (outOut) outOut.textContent = pct(settings.out);
-
-    var presets = document.querySelectorAll('[data-vecna-preset]');
-    for (var i = 0; i < presets.length; i++) {
-      var name = presets[i].getAttribute('data-vecna-preset');
-      var on = false;
-      if (name === 'normal') on = settings.mic <= 1.01 && settings.compressor === false;
-      if (name === 'loud') on = Math.abs(settings.mic - 2.5) < 0.01 && settings.compressor === true;
-      if (name === 'max') on = settings.mic >= 3.99;
-      presets[i].classList.toggle('vecna-on', on);
+    for (var s = 0; s < MODULES.length; s++) {
+      var list = MODULES[s].items;
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        var on = !!settings[it.key];
+        var card = panelEl.querySelector('[data-vc-card="' + it.key + '"]');
+        var sw = panelEl.querySelector('[data-vc-toggle="' + it.key + '"]');
+        var meta = panelEl.querySelector('[data-vc-meta="' + it.key + '"]');
+        if (card) card.classList.toggle('vc-on', on);
+        if (sw) sw.classList.toggle('vc-on', on);
+        if (meta) {
+          meta.textContent = (on ? '● ACTIVE ' : '○ STANDBY ') + it.tag + ' · ' + it.desc;
+        }
+      }
     }
+
+    function setSlider(id, outId, val, label) {
+      var el = document.getElementById(id);
+      var out = document.getElementById(outId);
+      if (el) el.value = val;
+      if (out) out.textContent = label;
+    }
+    setSlider('vc-mic', 'vc-mic-out', settings.mic, pct(settings.mic));
+    setSlider(
+      'vc-bass',
+      'vc-bass-out',
+      settings.bass,
+      (settings.bass >= 0 ? '+' : '') + Math.round(settings.bass) + ' dB'
+    );
+    setSlider('vc-clarity', 'vc-clarity-out', settings.clarity, '+' + Number(settings.clarity).toFixed(1) + ' dB');
+    setSlider('vc-gate', 'vc-gate-out', settings.gateDb, Math.round(settings.gateDb) + ' dB');
+    setSlider('vc-out', 'vc-out-out', settings.out, pct(settings.out));
   }
 
   window.__vecnaEnsurePanel = function () {

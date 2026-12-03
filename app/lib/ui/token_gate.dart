@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/discord_helpers.dart';
 import '../theme.dart';
+import 'vecna_logo.dart';
 
 class TokenGate extends StatefulWidget {
   const TokenGate({super.key, required this.onToken});
@@ -25,12 +27,12 @@ class _TokenGateState extends State<TokenGate> {
   }
 
   Future<void> _submit() async {
-    final token = _controller.text.trim();
+    final token = sanitizeToken(_controller.text);
     if (token.isEmpty) {
       setState(() => _error = 'Token daalo pehle.');
       return;
     }
-    if (!token.contains('.') || token.length < 20) {
+    if (!isPlausibleDiscordToken(token)) {
       setState(() => _error = 'Ye valid Discord token nahi lag raha.');
       return;
     }
@@ -54,8 +56,10 @@ class _TokenGateState extends State<TokenGate> {
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim();
-    if (text == null || text.isEmpty) return;
+    final raw = data?.text;
+    if (raw == null || raw.trim().isEmpty) return;
+    final text = sanitizeToken(raw);
+    if (text.isEmpty) return;
     _controller.text = text;
     setState(() => _error = null);
   }
@@ -106,15 +110,15 @@ class _TokenGateState extends State<TokenGate> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const _Logo(),
-                  const SizedBox(height: 22),
+                  const Center(child: VecnaLogoMark(size: 84, borderRadius: 24)),
+                  const SizedBox(height: 18),
                   const Text(
-                    'VecnaCord',
+                    'vecnacord',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.6,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -1.35,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -247,40 +251,6 @@ class _TokenGateState extends State<TokenGate> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Logo extends StatelessWidget {
-  const _Logo();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: 82,
-        height: 82,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF7C8AFF), vecnaBlurple, vecnaBlurpleDark],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: vecnaBlurple.withOpacity(0.35),
-              blurRadius: 28,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: const Icon(
-          Icons.forum_rounded,
-          color: Colors.white,
-          size: 40,
         ),
       ),
     );

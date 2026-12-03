@@ -13,12 +13,14 @@ class DmsScreen extends StatelessWidget {
     required this.dms,
     required this.token,
     required this.onLogout,
+    required this.onRefresh,
   });
 
   final DiscordApi api;
   final List<Map<String, dynamic>> dms;
   final String token;
   final Future<void> Function() onLogout;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +36,24 @@ class DmsScreen extends StatelessWidget {
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
       ),
-      body: dms.isEmpty
-          ? const EmptyState(
-              icon: Icons.chat_bubble_outline_rounded,
-              title: 'Koi DM nahi',
-              subtitle: 'Jab koi aapko direct message karega, wo yahan dikhega.',
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 22),
+      body: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: dms.isEmpty
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [
+                  SizedBox(height: 120),
+                  EmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'Koi DM nahi',
+                    subtitle:
+                        'Jab koi aapko direct message karega, wo yahan dikhega.',
+                  ),
+                ],
+              )
+            : ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 22),
               itemCount: dms.length,
               separatorBuilder: (_, __) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
@@ -106,6 +118,7 @@ class DmsScreen extends StatelessWidget {
                 );
               },
             ),
+      ),
     );
   }
 }
