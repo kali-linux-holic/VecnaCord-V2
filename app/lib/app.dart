@@ -8,6 +8,7 @@ import 'services/discord_helpers.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
 import 'ui/discord_shell.dart';
+import 'ui/intro_screen.dart';
 import 'ui/phone/phone_shell.dart';
 import 'ui/token_gate.dart';
 
@@ -24,6 +25,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
 
   String? _token;
   bool _booting = true;
+  bool _introDone = false;
   bool _loggingOut = false;
 
   @override
@@ -129,19 +131,26 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
       theme: vecnaTheme(),
-      home: _booting
-          ? const _BootScreen()
-          : (_token == null || _token!.isEmpty
-              ? TokenGate(onToken: _login)
-              : Platform.isAndroid
-                  ? PhoneShell(
-                      token: _token!,
-                      onLogout: _logout,
-                    )
-                  : DiscordShell(
-                      token: _token!,
-                      onLogout: _logout,
-                    )),
+      home: !_introDone
+          ? VecnaIntroScreen(
+              onFinished: () {
+                if (!mounted) return;
+                setState(() => _introDone = true);
+              },
+            )
+          : _booting
+              ? const _BootScreen()
+              : (_token == null || _token!.isEmpty
+                  ? TokenGate(onToken: _login)
+                  : Platform.isAndroid
+                      ? PhoneShell(
+                          token: _token!,
+                          onLogout: _logout,
+                        )
+                      : DiscordShell(
+                          token: _token!,
+                          onLogout: _logout,
+                        )),
     );
   }
 }

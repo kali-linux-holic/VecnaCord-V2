@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/discord_helpers.dart';
 import '../theme.dart';
+import 'discord_auth_screen.dart';
 import 'vecna_logo.dart';
 
 class TokenGate extends StatefulWidget {
@@ -62,6 +63,14 @@ class _TokenGateState extends State<TokenGate> {
     if (text.isEmpty) return;
     _controller.text = text;
     setState(() => _error = null);
+  }
+
+  void _openEmailPasskeyLogin() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DiscordAuthScreen(onToken: widget.onToken),
+      ),
+    );
   }
 
   void _showTokenHelp() {
@@ -194,7 +203,38 @@ class _TokenGateState extends State<TokenGate> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider(color: Color(0xFF34373E))),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'ya phir',
+                          style: TextStyle(
+                            color: vecnaMuted.withValues(alpha: 0.8),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const Expanded(child: Divider(color: Color(0xFF34373E))),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _openEmailPasskeyLogin,
+                    icon: const Icon(Icons.key_rounded, size: 18),
+                    label: const Text('Email + Password ya Passkey se login'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: vecnaText,
+                      minimumSize: const Size.fromHeight(48),
+                      side: const BorderSide(color: Color(0xFF3A3D44)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Center(
                     child: TextButton.icon(
                       onPressed: _busy ? null : _showTokenHelp,
