@@ -235,18 +235,20 @@ const String _script = r'''
   })();
 
   // ---------------------------------------------------------------------
-  // 2. VECNA // CORD MULTI-STAGE DSP AUDIO ENGINE
+  // 2. VECNA // CORD ULTRA-LOUD & CRYSTAL-CLEAR DSP ENGINE
   // ---------------------------------------------------------------------
-  var SETTINGS_KEY = 'vecna_loud_settings_v2';
+  var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
+  var SETTINGS_KEY = 'vecna_loud_settings_v3';
   var DEFAULTS = {
-    mic: 3.0,            // 0.5 .. 8.0 (50% .. 800%)
-    bass: 4,             // -6 .. 14 dB
-    clarity: 5,          // 0 .. 10 dB vocal presence
-    out: 1.75,           // 1.0 .. 5.0 (100% .. 500% incoming VC)
-    gateDb: -48,         // -65 .. -22 dB
+    mic: IS_MOBILE ? 6.5 : 5.0, // 0.5 .. 16.0 (50% .. 1600%)
+    makeup: IS_MOBILE ? 2.2 : 1.8, // 1.0 .. 3.5 post-comp RMS drive
+    bass: 5,             // -6 .. 14 dB
+    clarity: 7.0,        // 0 .. 12 dB vocal presence
+    out: 2.2,            // 1.0 .. 5.0 (100% .. 500% incoming VC)
+    gateDb: -50,         // -65 .. -22 dB
     // 12 toggleable modules
     vecnaOg: true,
-    godmode: false,
+    godmode: true,
     clarityEq: true,
     noiseGate: true,
     wider: false,
@@ -297,9 +299,11 @@ const String _script = r'''
   var audio = {
     ctx: null,
     src: null,
+    mobilePre: null,
     hp: null,
     mud: null,
     presence: null,
+    bite: null,
     air: null,
     bass: null,
     pitchTilt: null,
@@ -308,6 +312,7 @@ const String _script = r'''
     gain: null,
     shaper: null,
     comp: null,
+    makeupGain: null,
     dryGain: null,
     haasDelay: null,
     haasGain: null,
@@ -349,27 +354,27 @@ const String _script = r'''
 
   function disconnectGraph() {
     var nodes = [
-      audio.src, audio.hp, audio.mud, audio.presence, audio.air,
-      audio.bass, audio.pitchTilt, audio.analyser, audio.gateGain,
-      audio.gain, audio.shaper, audio.comp, audio.dryGain,
-      audio.haasDelay, audio.haasGain, audio.merger,
+      audio.src, audio.mobilePre, audio.hp, audio.mud, audio.presence,
+      audio.bite, audio.air, audio.bass, audio.pitchTilt, audio.analyser,
+      audio.gateGain, audio.gain, audio.shaper, audio.comp, audio.makeupGain,
+      audio.dryGain, audio.haasDelay, audio.haasGain, audio.merger,
       audio.limiter, audio.dest, audio.monitorGain
     ];
     for (var i = 0; i < nodes.length; i++) {
       try { if (nodes[i]) nodes[i].disconnect(); } catch (e) {}
     }
-    audio.src = audio.hp = audio.mud = audio.presence = audio.air = null;
-    audio.bass = audio.pitchTilt = audio.analyser = audio.gateGain = null;
-    audio.gain = audio.shaper = audio.comp = audio.dryGain = null;
-    audio.haasDelay = audio.haasGain = audio.merger = null;
+    audio.src = audio.mobilePre = audio.hp = audio.mud = audio.presence = null;
+    audio.bite = audio.air = audio.bass = audio.pitchTilt = audio.analyser = null;
+    audio.gateGain = audio.gain = audio.shaper = audio.comp = audio.makeupGain = null;
+    audio.dryGain = audio.haasDelay = audio.haasGain = audio.merger = null;
     audio.limiter = audio.dest = audio.monitorGain = null;
   }
 
   function effectiveMicGain() {
-    var base = clamp(settings.mic, 0.5, 8.0);
-    if (settings.godmode) return clamp(Math.max(base, 5.5), 0.5, 8.0);
+    var base = clamp(settings.mic, 0.5, 16.0);
+    if (settings.godmode) return clamp(Math.max(base, 8.0), 0.5, 16.0);
     if (settings.vecnaOg) return base;
-    if (settings.talky) return clamp(Math.min(base, 2.4), 0.5, 8.0);
+    if (settings.talky) return clamp(Math.min(base, 3.0), 0.5, 16.0);
     return 1.0;
   }
 
@@ -379,49 +384,61 @@ const String _script = r'''
     var now = ctx.currentTime;
 
     var clarityOn = !!settings.clarityEq || !!settings.vecnaOg || !!settings.talky;
-    var clarityBoost = clarityOn ? clamp(settings.clarity, 0, 10) : 0;
+    var clarityBoost = clarityOn ? clamp(settings.clarity, 0, 12) : 0;
     var bassVal = settings.bassPunch ? clamp(settings.bass, -6, 14) : 0;
     var micVal = effectiveMicGain();
     var compOn = !!settings.vecnaOg || !!settings.godmode || !!settings.talky;
+    var makeupVal = settings.godmode
+        ? clamp(settings.makeup, 1.0, 3.5)
+        : (settings.vecnaOg ? clamp(Math.min(settings.makeup, 2.0), 1.0, 3.5) : 1.0);
 
+    if (audio.mobilePre) {
+      audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 1.65 : 1.0, now, 0.02);
+    }
     if (audio.hp) {
-      audio.hp.frequency.setTargetAtTime(clarityOn ? 105 : 60, now, 0.02);
+      audio.hp.frequency.setTargetAtTime(clarityOn ? 115 : 65, now, 0.02);
     }
     if (audio.mud) {
-      audio.mud.gain.setTargetAtTime(clarityOn ? -3.5 : 0, now, 0.02);
+      audio.mud.gain.setTargetAtTime(clarityOn ? -4.5 : 0, now, 0.02);
     }
     if (audio.presence) {
       audio.presence.gain.setTargetAtTime(clarityBoost, now, 0.02);
     }
+    if (audio.bite) {
+      audio.bite.gain.setTargetAtTime(clarityOn ? Math.min(5.5, clarityBoost * 0.55) : 0, now, 0.02);
+    }
     if (audio.air) {
-      audio.air.gain.setTargetAtTime(clarityOn ? Math.min(4, clarityBoost * 0.45) : 0, now, 0.02);
+      audio.air.gain.setTargetAtTime(clarityOn ? Math.min(4.5, clarityBoost * 0.42) : 0, now, 0.02);
     }
     if (audio.bass) {
       audio.bass.gain.setTargetAtTime(bassVal, now, 0.02);
     }
     if (audio.pitchTilt) {
-      audio.pitchTilt.gain.setTargetAtTime(settings.pitchProof ? 4.5 : 0, now, 0.02);
+      audio.pitchTilt.gain.setTargetAtTime(settings.pitchProof ? 5.0 : 0, now, 0.02);
       audio.pitchTilt.frequency.setTargetAtTime(settings.pitchProof ? 950 : 1000, now, 0.02);
     }
     if (audio.gain) {
       audio.gain.gain.setTargetAtTime(micVal, now, 0.02);
     }
     if (audio.shaper) {
-      var drive = settings.godmode ? 5.5 : (settings.vecnaOg ? 1.6 : 0);
+      var drive = settings.godmode ? 7.5 : (settings.vecnaOg ? 2.4 : 0);
       audio.shaper.curve = makeSaturationCurve(drive);
     }
     if (audio.comp) {
       audio.comp.threshold.setTargetAtTime(
-        settings.godmode ? -34 : (compOn ? -24 : 0),
+        settings.godmode ? -36 : (compOn ? -26 : 0),
         now,
         0.02
       );
       audio.comp.ratio.setTargetAtTime(
-        settings.godmode ? 12 : (compOn ? 7 : 1),
+        settings.godmode ? 14 : (compOn ? 8 : 1),
         now,
         0.02
       );
-      audio.comp.knee.setTargetAtTime(compOn ? 14 : 0, now, 0.02);
+      audio.comp.knee.setTargetAtTime(compOn ? 12 : 0, now, 0.02);
+    }
+    if (audio.makeupGain) {
+      audio.makeupGain.gain.setTargetAtTime(makeupVal, now, 0.02);
     }
     if (audio.haasDelay && audio.haasGain) {
       var delayTime = settings.quickHaas ? 0.018 : (settings.wider ? 0.011 : 0.0);
@@ -433,7 +450,7 @@ const String _script = r'''
       }
     }
     if (audio.limiter) {
-      audio.limiter.threshold.setTargetAtTime(settings.limiter ? -1.0 : 0, now, 0.02);
+      audio.limiter.threshold.setTargetAtTime(settings.limiter ? -0.4 : 0, now, 0.02);
       audio.limiter.ratio.setTargetAtTime(settings.limiter ? 20 : 1, now, 0.02);
     }
     if (audio.gateGain && !settings.noiseGate) {
@@ -455,31 +472,42 @@ const String _script = r'''
 
     var src = ctx.createMediaStreamSource(stream);
 
+    // Extra clean input gain on mobile phones so phone mics out-power PCs
+    var mobilePre = ctx.createGain();
+    mobilePre.gain.value = IS_MOBILE ? 1.65 : 1.0;
+
     var hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 105;
+    hp.frequency.value = 115;
+    hp.Q.value = 0.9;
 
     var mud = ctx.createBiquadFilter();
     mud.type = 'peaking';
-    mud.frequency.value = 320;
-    mud.Q.value = 1.2;
-    mud.gain.value = -3.5;
+    mud.frequency.value = 280;
+    mud.Q.value = 1.3;
+    mud.gain.value = -4.5;
 
     var presence = ctx.createBiquadFilter();
     presence.type = 'peaking';
-    presence.frequency.value = 3400;
-    presence.Q.value = 1.1;
-    presence.gain.value = 5;
+    presence.frequency.value = 2900;
+    presence.Q.value = 1.0;
+    presence.gain.value = 7.0;
+
+    var bite = ctx.createBiquadFilter();
+    bite.type = 'peaking';
+    bite.frequency.value = 5200;
+    bite.Q.value = 1.2;
+    bite.gain.value = 4.0;
 
     var air = ctx.createBiquadFilter();
     air.type = 'highshelf';
-    air.frequency.value = 8000;
-    air.gain.value = 2.5;
+    air.frequency.value = 9500;
+    air.gain.value = 3.0;
 
     var bass = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
-    bass.frequency.value = 160;
-    bass.gain.value = 4;
+    bass.frequency.value = 150;
+    bass.gain.value = 5;
 
     var pitchTilt = ctx.createBiquadFilter();
     pitchTilt.type = 'peaking';
@@ -496,16 +524,19 @@ const String _script = r'''
     var gain = ctx.createGain();
     gain.gain.value = effectiveMicGain();
 
-    var shaper = ctx.createWaveShaper();
-    shaper.oversample = '2x';
-    shaper.curve = makeSaturationCurve(0);
-
     var comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -24;
-    comp.knee.value = 14;
-    comp.ratio.value = 7;
-    comp.attack.value = 0.002;
-    comp.release.value = 0.18;
+    comp.threshold.value = -32;
+    comp.knee.value = 12;
+    comp.ratio.value = 12;
+    comp.attack.value = 0.0015;
+    comp.release.value = 0.14;
+
+    var makeupGain = ctx.createGain();
+    makeupGain.gain.value = clamp(settings.makeup, 1.0, 3.5);
+
+    var shaper = ctx.createWaveShaper();
+    shaper.oversample = '4x';
+    shaper.curve = makeSaturationCurve(7.5);
 
     // Stereo widener / Haas stage
     var dryGain = ctx.createGain();
@@ -516,34 +547,37 @@ const String _script = r'''
     haasGain.gain.value = 0;
     var merger = ctx.createChannelMerger(2);
 
-    // Brickwall safety limiter
+    // Ultra-fast brickwall safety limiter
     var limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -1.0;
+    limiter.threshold.value = -0.4;
     limiter.knee.value = 0;
     limiter.ratio.value = 20;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.08;
+    limiter.attack.value = 0.0005;
+    limiter.release.value = 0.05;
 
     var dest = ctx.createMediaStreamDestination();
     dest.channelCount = 2;
 
     var monitorGain = ctx.createGain();
-    monitorGain.gain.value = settings.monitor ? 0.55 : 0;
+    monitorGain.gain.value = (settings.monitor || window.__vecnaPreviewActive) ? 0.6 : 0;
 
-    src.connect(hp);
+    src.connect(mobilePre);
+    mobilePre.connect(hp);
     hp.connect(mud);
     mud.connect(presence);
-    presence.connect(air);
+    presence.connect(bite);
+    bite.connect(air);
     air.connect(bass);
     bass.connect(pitchTilt);
     pitchTilt.connect(analyser);
     analyser.connect(gateGain);
     gateGain.connect(gain);
-    gain.connect(shaper);
-    shaper.connect(comp);
+    gain.connect(comp);
+    comp.connect(makeupGain);
+    makeupGain.connect(shaper);
 
-    comp.connect(dryGain);
-    comp.connect(haasDelay);
+    shaper.connect(dryGain);
+    shaper.connect(haasDelay);
     haasDelay.connect(haasGain);
 
     dryGain.connect(merger, 0, 0);
@@ -556,9 +590,11 @@ const String _script = r'''
     monitorGain.connect(ctx.destination);
 
     audio.src = src;
+    audio.mobilePre = mobilePre;
     audio.hp = hp;
     audio.mud = mud;
     audio.presence = presence;
+    audio.bite = bite;
     audio.air = air;
     audio.bass = bass;
     audio.pitchTilt = pitchTilt;
@@ -567,6 +603,7 @@ const String _script = r'''
     audio.gain = gain;
     audio.shaper = shaper;
     audio.comp = comp;
+    audio.makeupGain = makeupGain;
     audio.dryGain = dryGain;
     audio.haasDelay = haasDelay;
     audio.haasGain = haasGain;
@@ -829,8 +866,8 @@ const String _script = r'''
       sub: 'high-output studio voice chain',
       items: [
         { key: 'vecnaOg', name: 'VECNA OG', tag: '[DSP PRESET]', desc: 'loud + broadcast compression' },
-        { key: 'godmode', name: 'GODMODE 800%', tag: '[EXTREME AMP]', desc: 'max preamp + soft-clip drive' },
-        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[DE-MUD FILTER]', desc: 'cuts rumble, boosts vocal crispness' },
+        { key: 'godmode', name: 'GODMODE 1600%', tag: '[MAX MAXIMIZER]', desc: '1600% preamp + 4x soft-clip drive' },
+        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[3-BAND CRYSTAL]', desc: '115Hz cut, -4.5dB mud, +5.2kHz bite' },
         { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' }
       ]
     },
@@ -1066,18 +1103,20 @@ const String _script = r'''
     css += '#vc-logout:hover { color: #fff; border-color: #8f1123; }';
 
     var bodyHtml = '';
-    bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / EQ / GATE</span><span id="vc-tuning-arrow">▼</span></button>';
+    bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / DRIVE / EQ</span><span id="vc-tuning-arrow">▼</span></button>';
     bodyHtml += '<div class="vc-tuning-box" id="vc-tuning-box">';
-    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">300%</output></div>';
-    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="8" step="0.1" value="3">';
-    bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+4 dB</output></div>';
-    bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="14" step="1" value="4">';
-    bodyHtml += '  <div class="vc-slider-row"><span>VOCAL CLARITY</span><output id="vc-clarity-out">+5 dB</output></div>';
-    bodyHtml += '  <input id="vc-clarity" type="range" min="0" max="10" step="0.5" value="5">';
-    bodyHtml += '  <div class="vc-slider-row"><span>NOISE GATE THRESHOLD</span><output id="vc-gate-out">-48 dB</output></div>';
-    bodyHtml += '  <input id="vc-gate" type="range" min="-65" max="-22" step="1" value="-48">';
-    bodyHtml += '  <div class="vc-slider-row"><span>INCOMING VC BOOST</span><output id="vc-out-out">175%</output></div>';
-    bodyHtml += '  <input id="vc-out" type="range" min="1" max="5" step="0.1" value="1.75">';
+    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">500%</output></div>';
+    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="16" step="0.25" value="5">';
+    bodyHtml += '  <div class="vc-slider-row"><span>RMS MAXIMIZER DRIVE</span><output id="vc-makeup-out">180%</output></div>';
+    bodyHtml += '  <input id="vc-makeup" type="range" min="1" max="3.5" step="0.1" value="1.8">';
+    bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+5 dB</output></div>';
+    bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="14" step="1" value="5">';
+    bodyHtml += '  <div class="vc-slider-row"><span>VOCAL CLARITY</span><output id="vc-clarity-out">+7.0 dB</output></div>';
+    bodyHtml += '  <input id="vc-clarity" type="range" min="0" max="12" step="0.5" value="7">';
+    bodyHtml += '  <div class="vc-slider-row"><span>NOISE GATE THRESHOLD</span><output id="vc-gate-out">-50 dB</output></div>';
+    bodyHtml += '  <input id="vc-gate" type="range" min="-65" max="-22" step="1" value="-50">';
+    bodyHtml += '  <div class="vc-slider-row"><span>INCOMING VC BOOST</span><output id="vc-out-out">220%</output></div>';
+    bodyHtml += '  <input id="vc-out" type="range" min="1" max="5" step="0.1" value="2.2">';
     bodyHtml += '</div>';
 
     for (var s = 0; s < MODULES.length; s++) {
@@ -1185,10 +1224,11 @@ const String _script = r'''
       settings.limiter = true;
       settings.remoteBoost = true;
       settings.talky = false;
-      settings.mic = 6.5;
-      settings.bass = 8;
-      settings.clarity = 7.5;
-      settings.out = 3.0;
+      settings.mic = IS_MOBILE ? 12.0 : 10.0;
+      settings.makeup = IS_MOBILE ? 3.0 : 2.6;
+      settings.bass = 7;
+      settings.clarity = 9.0;
+      settings.out = 3.5;
       saveSettings();
       applyAudioSettings();
       updatePanel();
@@ -1218,7 +1258,8 @@ const String _script = r'''
         } else if (key === 'godmode' && settings.godmode) {
           settings.talky = false;
           settings.limiter = true;
-          if (settings.mic < 5.5) settings.mic = 6.0;
+          if (settings.mic < 8.0) settings.mic = IS_MOBILE ? 10.0 : 8.5;
+          if (settings.makeup < 2.0) settings.makeup = 2.4;
         }
         saveSettings();
         applyAudioSettings();
@@ -1236,9 +1277,10 @@ const String _script = r'''
         updatePanel();
       });
     }
-    bindSlider('vc-mic', 'mic', 0.5, 8);
+    bindSlider('vc-mic', 'mic', 0.5, 16);
+    bindSlider('vc-makeup', 'makeup', 1, 3.5);
     bindSlider('vc-bass', 'bass', -6, 14);
-    bindSlider('vc-clarity', 'clarity', 0, 10);
+    bindSlider('vc-clarity', 'clarity', 0, 12);
     bindSlider('vc-gate', 'gateDb', -65, -22);
     bindSlider('vc-out', 'out', 1, 5);
 
@@ -1249,6 +1291,7 @@ const String _script = r'''
         }
       }
       settings.mic = 1.0;
+      settings.makeup = 1.0;
       settings.bass = 0;
       settings.clarity = 0;
       settings.out = 1.0;
@@ -1336,6 +1379,7 @@ const String _script = r'''
       if (out) out.textContent = label;
     }
     setSlider('vc-mic', 'vc-mic-out', settings.mic, pct(settings.mic));
+    setSlider('vc-makeup', 'vc-makeup-out', settings.makeup, pct(settings.makeup));
     setSlider(
       'vc-bass',
       'vc-bass-out',
