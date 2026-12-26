@@ -17,6 +17,7 @@ class DiscordWebView extends StatefulWidget {
     required this.token,
     required this.initialUrl,
     required this.onLogout,
+    this.customSets = const <Map<String, dynamic>>[],
     this.exitAppOnRootBack = false,
     this.onControllerReady,
   });
@@ -24,6 +25,7 @@ class DiscordWebView extends StatefulWidget {
   final String token;
   final String initialUrl;
   final Future<void> Function() onLogout;
+  final List<Map<String, dynamic>> customSets;
   final bool exitAppOnRootBack;
   final ValueChanged<InAppWebViewController>? onControllerReady;
 
@@ -162,7 +164,10 @@ class _DiscordWebViewState extends State<DiscordWebView> {
             ),
             initialUserScripts: UnmodifiableListView<UserScript>([
               UserScript(
-                source: buildDiscordInjection(widget.token),
+                source: buildDiscordInjection(
+                  widget.token,
+                  customSets: widget.customSets,
+                ),
                 injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                 forMainFrameOnly: true,
               ),

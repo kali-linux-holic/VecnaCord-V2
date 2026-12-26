@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../services/custom_sets_store.dart';
 import 'discord_web_screen.dart';
 
 /// Persistent draggable red side button + VECNA // CORD loud control panel
@@ -26,6 +27,9 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
   final FlutterSecureStorage _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
+  final CustomSetsStore _customSetsStore = CustomSetsStore();
+  List<CustomSet> _customSets = <CustomSet>[];
+  String? _activeCustomSetId;
 
   double? _fabX;
   double? _fabY;
@@ -108,6 +112,12 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
 
   Future<void> _loadSettings() async {
     try {
+      final sets = await _customSetsStore.readAll();
+      if (mounted) {
+        setState(() => _customSets = sets);
+      }
+    } catch (_) {}
+    try {
       final raw = await _storage.read(key: _storageKey);
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw);
@@ -188,6 +198,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
           title: 'VECNA // CORD VC',
           initialUrl: 'https://discord.com/channels/@me',
           onLogout: widget.onLogout,
+          customSets: _customSets.map((s) => s.toJson()).toList(),
         ),
       ),
     );
@@ -441,6 +452,34 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                             for (final item in sec.items)
                               _moduleCard(item.key, item.name, item.tag, item.desc),
                           ],
+                          if (_customSets.isNotEmpty) ...[
+                            const Padding(
+                              padding: EdgeInsets.only(top: 10, bottom: 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '✦ CUSTOM & DOWNLOADED SETS',
+                                    style: TextStyle(
+                                      color: Color(0xFFE9D2D6),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1,
+                                    ),
+                                  ),
+                                  Text(
+                                    'your saved & imported loud presets',
+                                    style: TextStyle(
+                                      color: Color(0xFF7E5A62),
+                                      fontSize: 9.8,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final cs in _customSets)
+                              _customSetCard(cs),
+                          ],
                         ],
                       ),
                     ),
@@ -658,6 +697,85 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                   _modules['limiter'] = true;
                   if (_mic < 10.0) _mic = 12.0;
                 }
+              });
+              _saveSettings();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _customSetCard(CustomSet cs) {
+    final on = _activeCustomSetId == cs.id;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: on ? const Color(0xFF1C0A10) : const Color(0xFF14090C),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: on ? const Color(0xFFA8152C) : const Color(0xFF301118),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  cs.name,
+                  style: const TextStyle(
+                    color: Color(0xFFF5E9EC),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${on ? '● ACTIVE' : '○ TAP TO APPLY'} · Mic ${(cs.mic * 100).round()}% · Drive ${(cs.makeup * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: on ? const Color(0xFFD89AA4) : const Color(0xFF8C666E),
+                    fontSize: 9.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Switch(
+            value: on,
+            activeThumbColor: Colors.white,
+            activeTrackColor: const Color(0xFF9E1328),
+            inactiveThumbColor: const Color(0xFF8C5A63),
+            inactiveTrackColor: const Color(0xFF261015),
+            onChanged: (_) {
+              setState(() {
+                _activeCustomSetId = cs.id;
+                _mic = cs.mic;
+                _makeup = cs.makeup;
+                _bass = cs.bass;
+                _clarity = cs.clarity;
+                _gateDb = cs.gateDb;
+                _out = cs.out;
+                _modules['vecnaOg'] = cs.vecnaOg;
+                _modules['godmode'] = cs.godmode;
+                _modules['clarityEq'] = cs.clarityEq;
+                _modules['noiseGate'] = cs.noiseGate;
+                _modules['deEsser'] = cs.deEsser;
+                _modules['studioAir'] = cs.studioAir;
+                _modules['wider'] = cs.wider;
+                _modules['quickHaas'] = cs.quickHaas;
+                _modules['bassPunch'] = cs.bassPunch;
+                _modules['subBass'] = cs.subBass;
+                _modules['megaphone'] = cs.megaphone;
+                _modules['pitchProof'] = cs.pitchProof;
+                _modules['limiter'] = cs.limiter;
+                _modules['talky'] = false;
               });
               _saveSettings();
             },

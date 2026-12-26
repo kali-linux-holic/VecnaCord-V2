@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'services/custom_sets_store.dart';
 import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
 import 'ui/discord_shell.dart';
+import 'ui/hub_screen.dart';
 import 'ui/intro_screen.dart';
 import 'ui/phone/phone_shell.dart';
 import 'ui/token_gate.dart';
@@ -21,11 +23,14 @@ class VecnaCordApp extends StatefulWidget {
 
 class _VecnaCordAppState extends State<VecnaCordApp> {
   final TokenStore _store = TokenStore();
+  final CustomSetsStore _setsStore = CustomSetsStore();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   String? _token;
+  List<CustomSet> _customSets = <CustomSet>[];
   bool _booting = true;
   bool _introDone = false;
+  bool _enteredDiscord = false;
   bool _loggingOut = false;
 
   @override
@@ -71,11 +76,20 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       }
     }
 
+    final sets = await _setsStore.readAll();
+
     if (!mounted) return;
     setState(() {
       _token = token;
+      _customSets = sets;
       _booting = false;
     });
+  }
+
+  Future<void> _reloadCustomSets() async {
+    final sets = await _setsStore.readAll();
+    if (!mounted) return;
+    setState(() => _customSets = sets);
   }
 
   Future<void> _login(String token) async {
@@ -83,8 +97,13 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     await _store.write(clean);
     // Set custom status note once right on token login (best-effort, non-blocking).
     _applyInitialStatus(clean);
+    final sets = await _setsStore.readAll();
     if (!mounted) return;
-    setState(() => _token = clean);
+    setState(() {
+      _token = clean;
+      _customSets = sets;
+      _enteredDiscord = false;
+    });
   }
 
   Future<void> _applyInitialStatus(String token) async {
@@ -118,7 +137,10 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       // Close any pushed native/web screens before swapping the home route.
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
       if (!mounted) return;
-      setState(() => _token = null);
+      setState(() {
+        _token = null;
+        _enteredDiscord = false;
+      });
     } finally {
       _loggingOut = false;
     }
@@ -126,6 +148,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
 
   @override
   Widget build(BuildContext context) {
+    final setsJson = _customSets.map((s) => s.toJson()).toList();
     return MaterialApp(
       title: 'VecnaCord',
       debugShowCheckedModeBanner: false,
@@ -142,15 +165,25 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
               ? const _BootScreen()
               : (_token == null || _token!.isEmpty
                   ? TokenGate(onToken: _login)
-                  : Platform.isAndroid
-                      ? PhoneShell(
-                          token: _token!,
+                  : !_enteredDiscord
+                      ? VecnaHubScreen(
+                          store: _setsStore,
+                          customSetsCount: _customSets.length,
+                          onGoToDiscord: () =>
+                              setState(() => _enteredDiscord = true),
+                          onSetsChanged: _reloadCustomSets,
                           onLogout: _logout,
                         )
-                      : DiscordShell(
-                          token: _token!,
-                          onLogout: _logout,
-                        )),
+                      : Platform.isAndroid
+                          ? PhoneShell(
+                              token: _token!,
+                              onLogout: _logout,
+                            )
+                          : DiscordShell(
+                              token: _token!,
+                              onLogout: _logout,
+                              customSets: setsJson,
+                            )),
     );
   }
 }

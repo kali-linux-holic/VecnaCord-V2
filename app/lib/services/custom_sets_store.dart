@@ -1,0 +1,209 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+class CustomSet {
+  const CustomSet({
+    required this.id,
+    required this.name,
+    this.author = 'You',
+    this.mic = 8.0,
+    this.makeup = 2.4,
+    this.bass = 6.0,
+    this.clarity = 8.0,
+    this.gateDb = -50.0,
+    this.out = 2.5,
+    this.vecnaOg = true,
+    this.godmode = true,
+    this.clarityEq = true,
+    this.noiseGate = true,
+    this.deEsser = true,
+    this.studioAir = true,
+    this.wider = false,
+    this.quickHaas = false,
+    this.bassPunch = true,
+    this.subBass = false,
+    this.megaphone = false,
+    this.pitchProof = false,
+    this.limiter = true,
+  });
+
+  final String id;
+  final String name;
+  final String author;
+  final double mic;
+  final double makeup;
+  final double bass;
+  final double clarity;
+  final double gateDb;
+  final double out;
+  final bool vecnaOg;
+  final bool godmode;
+  final bool clarityEq;
+  final bool noiseGate;
+  final bool deEsser;
+  final bool studioAir;
+  final bool wider;
+  final bool quickHaas;
+  final bool bassPunch;
+  final bool subBass;
+  final bool megaphone;
+  final bool pitchProof;
+  final bool limiter;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'author': author,
+        'mic': mic,
+        'makeup': makeup,
+        'bass': bass,
+        'clarity': clarity,
+        'gateDb': gateDb,
+        'out': out,
+        'vecnaOg': vecnaOg,
+        'godmode': godmode,
+        'clarityEq': clarityEq,
+        'noiseGate': noiseGate,
+        'deEsser': deEsser,
+        'studioAir': studioAir,
+        'wider': wider,
+        'quickHaas': quickHaas,
+        'bassPunch': bassPunch,
+        'subBass': subBass,
+        'megaphone': megaphone,
+        'pitchProof': pitchProof,
+        'limiter': limiter,
+      };
+
+  static CustomSet fromJson(Map<String, dynamic> json, {String? overrideId}) {
+    double numOr(String k, double fallback, double min, double max) {
+      final v = json[k];
+      return (v is num ? v.toDouble() : fallback).clamp(min, max);
+    }
+
+    bool boolOr(String k, bool fallback) {
+      final v = json[k];
+      return v is bool ? v : fallback;
+    }
+
+    final rawName = (json['name']?.toString() ?? '').trim();
+    return CustomSet(
+      id: overrideId ??
+          ((json['id']?.toString() ?? '').isNotEmpty
+              ? json['id'].toString()
+              : DateTime.now().microsecondsSinceEpoch.toString()),
+      name: rawName.isEmpty ? 'CUSTOM SET' : rawName,
+      author: (json['author']?.toString() ?? 'You').trim(),
+      mic: numOr('mic', 8.0, 0.5, 20.0),
+      makeup: numOr('makeup', 2.4, 1.0, 4.0),
+      bass: numOr('bass', 6.0, -6.0, 16.0),
+      clarity: numOr('clarity', 8.0, 0.0, 12.0),
+      gateDb: numOr('gateDb', -50.0, -65.0, -22.0),
+      out: numOr('out', 2.5, 1.0, 5.0),
+      vecnaOg: boolOr('vecnaOg', true),
+      godmode: boolOr('godmode', true),
+      clarityEq: boolOr('clarityEq', true),
+      noiseGate: boolOr('noiseGate', true),
+      deEsser: boolOr('deEsser', true),
+      studioAir: boolOr('studioAir', true),
+      wider: boolOr('wider', false),
+      quickHaas: boolOr('quickHaas', false),
+      bassPunch: boolOr('bassPunch', true),
+      subBass: boolOr('subBass', false),
+      megaphone: boolOr('megaphone', false),
+      pitchProof: boolOr('pitchProof', false),
+      limiter: boolOr('limiter', true),
+    );
+  }
+
+  String encodeShareCode() {
+    final jsonStr = jsonEncode(toJson());
+    return 'VECNASET1:${base64UrlEncode(utf8.encode(jsonStr))}';
+  }
+
+  static CustomSet? tryDecode(String rawInput) {
+    final text = rawInput.trim();
+    if (text.isEmpty) return null;
+    try {
+      String jsonText = text;
+      if (text.startsWith('VECNASET1:')) {
+        final b64 = text.substring('VECNASET1:'.length).trim();
+        jsonText = utf8.decode(base64Url.decode(base64.normalize(b64)));
+      }
+      final decoded = jsonDecode(jsonText);
+      if (decoded is Map) {
+        return fromJson(
+          Map<String, dynamic>.from(decoded),
+          overrideId: 'imp_${DateTime.now().microsecondsSinceEpoch}',
+        );
+      }
+    } catch (_) {}
+    return null;
+  }
+}
+
+class CustomSetsStore {
+  static const _key = 'vecnacord_custom_sets_v1';
+
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  Future<List<CustomSet>> readAll() async {
+    try {
+      final raw = await _storage.read(key: _key);
+      if (raw == null || raw.trim().isEmpty) return <CustomSet>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <CustomSet>[];
+      return decoded
+          .whereType<Map>()
+          .map((e) => CustomSet.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      return <CustomSet>[];
+    }
+  }
+
+  Future<void> saveAll(List<CustomSet> sets) async {
+    final encoded = jsonEncode(sets.map((s) => s.toJson()).toList());
+    await _storage.write(key: _key, value: encoded);
+  }
+
+  Future<List<CustomSet>> addOrReplace(CustomSet set) async {
+    final current = await readAll();
+    final idx = current.indexWhere((s) => s.id == set.id);
+    if (idx >= 0) {
+      current[idx] = set;
+    } else {
+      current.insert(0, set);
+    }
+    await saveAll(current);
+    return current;
+  }
+
+  Future<List<CustomSet>> deleteById(String id) async {
+    final current = await readAll();
+    current.removeWhere((s) => s.id == id);
+    await saveAll(current);
+    return current;
+  }
+
+  Future<CustomSet?> downloadFromUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 12));
+      return CustomSet.tryDecode(body);
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

@@ -1,0 +1,418 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../services/custom_sets_store.dart';
+import '../theme.dart';
+
+class UpgradeSetsScreen extends StatefulWidget {
+  const UpgradeSetsScreen({super.key, required this.store});
+
+  final CustomSetsStore store;
+
+  @override
+  State<UpgradeSetsScreen> createState() => _UpgradeSetsScreenState();
+}
+
+class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
+  List<CustomSet> _sets = <CustomSet>[];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final sets = await widget.store.readAll();
+    if (!mounted) return;
+    setState(() {
+      _sets = sets;
+      _loading = false;
+    });
+  }
+
+  Future<void> _openEditor([CustomSet? existing]) async {
+    final saved = await Navigator.of(context).push<CustomSet>(
+      MaterialPageRoute<CustomSet>(
+        builder: (_) => _SetEditorScreen(existing: existing),
+      ),
+    );
+    if (saved == null) return;
+    final updated = await widget.store.addOrReplace(saved);
+    if (!mounted) return;
+    setState(() => _sets = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '"${saved.name}" draggable VECNA // CORD panel me add ho gaya!',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(CustomSet set) async {
+    final updated = await widget.store.deleteById(set.id);
+    if (!mounted) return;
+    setState(() => _sets = updated);
+  }
+
+  Future<void> _copyShareCode(CustomSet set) async {
+    await Clipboard.setData(ClipboardData(text: set.encodeShareCode()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Set Share Code copy ho gaya! Kisi ko bhi bhej sakte ho.'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: vecnaBg,
+      appBar: AppBar(
+        backgroundColor: vecnaBg,
+        surfaceTintColor: Colors.transparent,
+        title: const Text(
+          'Upgrade Sets',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: const Color(0xFFE11D38),
+        foregroundColor: Colors.white,
+        onPressed: () => _openEditor(),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text(
+          'Create Set',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _sets.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.tune_rounded,
+                          size: 48,
+                          color: Color(0xFFE11D38),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Apna Khud Ka Loud Set Banao',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: vecnaText,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Gain, Bass, Clarity EQ aur FX set karke save karo — '
+                          'ye turant aapke draggable red panel me add ho jayega.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: vecnaMuted,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        FilledButton.icon(
+                          onPressed: () => _openEditor(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFE11D38),
+                            minimumSize: const Size(210, 48),
+                          ),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Create New Set'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 90),
+                  itemCount: _sets.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final s = _sets[index];
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF14090C),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF4A1520)),
+                      ),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                        title: Text(
+                          s.name,
+                          style: const TextStyle(
+                            color: vecnaText,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Mic ${(s.mic * 100).round()}% · Drive ${(s.makeup * 100).round()}% · '
+                          'Bass ${s.bass >= 0 ? '+' : ''}${s.bass.round()}dB · '
+                          'Clarity +${s.clarity.toStringAsFixed(1)}dB',
+                          style: const TextStyle(
+                            color: Color(0xFFD89AA4),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        onTap: () => _openEditor(s),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Copy Share Code',
+                              onPressed: () => _copyShareCode(s),
+                              icon: const Icon(
+                                Icons.share_rounded,
+                                color: vecnaMuted,
+                                size: 20,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete Set',
+                              onPressed: () => _delete(s),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: vecnaRed,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}
+
+class _SetEditorScreen extends StatefulWidget {
+  const _SetEditorScreen({this.existing});
+
+  final CustomSet? existing;
+
+  @override
+  State<_SetEditorScreen> createState() => _SetEditorScreenState();
+}
+
+class _SetEditorScreenState extends State<_SetEditorScreen> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.existing?.name ?? 'MY ULTRA SET',
+  );
+  late double _mic = widget.existing?.mic ?? 10.0;
+  late double _makeup = widget.existing?.makeup ?? 2.6;
+  late double _bass = widget.existing?.bass ?? 7.0;
+  late double _clarity = widget.existing?.clarity ?? 8.5;
+  late double _gateDb = widget.existing?.gateDb ?? -50.0;
+  late double _out = widget.existing?.out ?? 2.8;
+
+  late bool _vecnaOg = widget.existing?.vecnaOg ?? true;
+  late bool _godmode = widget.existing?.godmode ?? true;
+  late bool _clarityEq = widget.existing?.clarityEq ?? true;
+  late bool _noiseGate = widget.existing?.noiseGate ?? true;
+  late bool _deEsser = widget.existing?.deEsser ?? true;
+  late bool _studioAir = widget.existing?.studioAir ?? true;
+  late bool _wider = widget.existing?.wider ?? false;
+  late bool _quickHaas = widget.existing?.quickHaas ?? false;
+  late bool _bassPunch = widget.existing?.bassPunch ?? true;
+  late bool _subBass = widget.existing?.subBass ?? false;
+  late bool _megaphone = widget.existing?.megaphone ?? false;
+  late bool _pitchProof = widget.existing?.pitchProof ?? false;
+  late bool _limiter = widget.existing?.limiter ?? true;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _name.text.trim().isEmpty ? 'MY ULTRA SET' : _name.text.trim();
+    final set = CustomSet(
+      id: widget.existing?.id ?? 'usr_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      author: widget.existing?.author ?? 'You',
+      mic: _mic,
+      makeup: _makeup,
+      bass: _bass,
+      clarity: _clarity,
+      gateDb: _gateDb,
+      out: _out,
+      vecnaOg: _vecnaOg,
+      godmode: _godmode,
+      clarityEq: _clarityEq,
+      noiseGate: _noiseGate,
+      deEsser: _deEsser,
+      studioAir: _studioAir,
+      wider: _wider,
+      quickHaas: _quickHaas,
+      bassPunch: _bassPunch,
+      subBass: _subBass,
+      megaphone: _megaphone,
+      pitchProof: _pitchProof,
+      limiter: _limiter,
+    );
+    Navigator.of(context).pop(set);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: vecnaBg,
+      appBar: AppBar(
+        backgroundColor: vecnaBg,
+        surfaceTintColor: Colors.transparent,
+        title: Text(
+          widget.existing == null ? 'Create Custom Set' : 'Edit Custom Set',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _save,
+            child: const Text(
+              'SAVE',
+              style: TextStyle(
+                color: Color(0xFFFF4D6D),
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
+        children: [
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(
+              labelText: 'Set Name',
+              hintText: 'e.g. BRUTAL CLEAR 2000%',
+            ),
+          ),
+          const SizedBox(height: 16),
+          _slider('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 20.0,
+              (v) => setState(() => _mic = v)),
+          _slider('RMS MAXIMIZER DRIVE', '${(_makeup * 100).round()}%', _makeup,
+              1.0, 4.0, (v) => setState(() => _makeup = v)),
+          _slider('BASS PUNCH', '${_bass >= 0 ? '+' : ''}${_bass.round()} dB',
+              _bass, -6.0, 16.0, (v) => setState(() => _bass = v)),
+          _slider('VOCAL CLARITY', '+${_clarity.toStringAsFixed(1)} dB',
+              _clarity, 0.0, 12.0, (v) => setState(() => _clarity = v)),
+          _slider('NOISE GATE', '${_gateDb.round()} dB', _gateDb, -65.0, -22.0,
+              (v) => setState(() => _gateDb = v)),
+          _slider('INCOMING VC BOOST', '${(_out * 100).round()}%', _out, 1.0,
+              5.0, (v) => setState(() => _out = v)),
+          const SizedBox(height: 10),
+          const Text(
+            'DSP MODULES',
+            style: TextStyle(
+              color: vecnaMuted,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _toggle('VECNA OG', _vecnaOg, (v) => setState(() => _vecnaOg = v)),
+          _toggle('GODMODE 2000%', _godmode, (v) => setState(() => _godmode = v)),
+          _toggle('VOICE CLARITY EQ', _clarityEq,
+              (v) => setState(() => _clarityEq = v)),
+          _toggle('NOISE GATE', _noiseGate, (v) => setState(() => _noiseGate = v)),
+          _toggle('DE-ESSER', _deEsser, (v) => setState(() => _deEsser = v)),
+          _toggle('STUDIO AIR', _studioAir, (v) => setState(() => _studioAir = v)),
+          _toggle('BASS PUNCH', _bassPunch, (v) => setState(() => _bassPunch = v)),
+          _toggle('SUB-BASS 808', _subBass, (v) => setState(() => _subBass = v)),
+          _toggle('WIDER', _wider, (v) => setState(() => _wider = v)),
+          _toggle('QUICK HAAS', _quickHaas, (v) => setState(() => _quickHaas = v)),
+          _toggle('PITCHPROOF', _pitchProof, (v) => setState(() => _pitchProof = v)),
+          _toggle('MEGAPHONE', _megaphone, (v) => setState(() => _megaphone = v)),
+          _toggle('SAFETY LIMITER', _limiter, (v) => setState(() => _limiter = v)),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE11D38),
+            ),
+            child: const Text('Save & Add to Draggable Panel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _slider(
+    String label,
+    String valLabel,
+    double value,
+    double min,
+    double max,
+    ValueChanged<double> onChanged,
+  ) {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: vecnaText,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              valLabel,
+              style: const TextStyle(
+                color: Color(0xFFFF4D6D),
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          activeColor: const Color(0xFFE11D38),
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Widget _toggle(String label, bool val, ValueChanged<bool> onChanged) {
+    return SwitchListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        label,
+        style: const TextStyle(
+          color: vecnaText,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      activeThumbColor: Colors.white,
+      activeTrackColor: const Color(0xFF9E1328),
+      value: val,
+      onChanged: onChanged,
+    );
+  }
+}

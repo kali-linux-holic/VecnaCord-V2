@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vecnacord/services/custom_sets_store.dart';
 import 'package:vecnacord/services/discord_helpers.dart';
 import 'package:vecnacord/services/injection.dart';
 
@@ -56,7 +57,28 @@ void main() {
     test('sanitizes quoted token before base64 encoding', () {
       final js = buildDiscordInjection('"MTIzNDU2Nzg5MDEy.GhIj.mnopqr"');
       expect(js, isNot(contains('__TOKEN_B64__')));
+      expect(js, isNot(contains('__CUSTOM_SETS_B64__')));
       expect(js, contains('vecna-loud-root'));
+    });
+  });
+
+  group('CustomSet share codes', () {
+    test('encodes and decodes share code cleanly', () {
+      const set = CustomSet(
+        id: 'test_1',
+        name: 'BRUTAL TEST',
+        mic: 12.0,
+        makeup: 3.0,
+        bass: 8.0,
+        clarity: 9.0,
+      );
+      final code = set.encodeShareCode();
+      expect(code, startsWith('VECNASET1:'));
+      final decoded = CustomSet.tryDecode(code);
+      expect(decoded, isNotNull);
+      expect(decoded!.name, 'BRUTAL TEST');
+      expect(decoded.mic, 12.0);
+      expect(decoded.makeup, 3.0);
     });
   });
 }

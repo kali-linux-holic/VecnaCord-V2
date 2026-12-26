@@ -7,10 +7,12 @@ class DiscordShell extends StatelessWidget {
     super.key,
     required this.token,
     required this.onLogout,
+    this.customSets = const <Map<String, dynamic>>[],
   });
 
   final String token;
   final Future<void> Function() onLogout;
+  final List<Map<String, dynamic>> customSets;
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +22,7 @@ class DiscordShell extends StatelessWidget {
           token: token,
           initialUrl: 'https://discord.com/channels/@me',
           onLogout: onLogout,
+          customSets: customSets,
           exitAppOnRootBack: true,
         ),
       ),

@@ -12,10 +12,16 @@ import 'discord_helpers.dart';
 ///    saturator, compressor, stereo widener/Haas, brickwall limiter) so voice
 ///    stays crystal clear even at extreme loudness.
 /// 3. Injects a draggable, crimson-themed VECNA // CORD floating control panel.
-String buildDiscordInjection(String token) {
+String buildDiscordInjection(
+  String token, {
+  List<Map<String, dynamic>> customSets = const <Map<String, dynamic>>[],
+}) {
   final clean = sanitizeToken(token);
   final tokenB64 = base64Encode(utf8.encode(clean));
-  return _script.replaceFirst('__TOKEN_B64__', tokenB64);
+  final setsB64 = base64Encode(utf8.encode(jsonEncode(customSets)));
+  return _script
+      .replaceFirst('__TOKEN_B64__', tokenB64)
+      .replaceFirst('__CUSTOM_SETS_B64__', setsB64);
 }
 
 const String _script = r'''
@@ -23,17 +29,27 @@ const String _script = r'''
   'use strict';
 
   var TOKEN_B64 = '__TOKEN_B64__';
+  var CUSTOM_SETS_B64 = '__CUSTOM_SETS_B64__';
   var TOKEN = '';
-  try {
-    var bin = atob(TOKEN_B64);
+  var CUSTOM_SETS = [];
+  function decodeB64Utf8(b64) {
+    if (!b64 || b64.indexOf('__') === 0) return '';
+    var bin = atob(b64);
     if (typeof TextDecoder === 'function') {
       var bytes = new Uint8Array(bin.length);
       for (var bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
-      TOKEN = new TextDecoder('utf-8').decode(bytes);
-    } else {
-      TOKEN = bin;
+      return new TextDecoder('utf-8').decode(bytes);
     }
-  } catch (e) { TOKEN = ''; }
+    return bin;
+  }
+  try { TOKEN = decodeB64Utf8(TOKEN_B64); } catch (e) { TOKEN = ''; }
+  try {
+    var setsJson = decodeB64Utf8(CUSTOM_SETS_B64);
+    if (setsJson) {
+      var parsedSets = JSON.parse(setsJson);
+      if (Array.isArray(parsedSets)) CUSTOM_SETS = parsedSets;
+    }
+  } catch (eSets) { CUSTOM_SETS = []; }
 
   // ---------------------------------------------------------------------
   // 1. TOKEN LOGIN
@@ -267,6 +283,7 @@ const String _script = r'''
     open: false,
     minimized: false,
     tuningOpen: false,
+    activeCustomSetId: null,
     posX: null,
     posY: null,
     fabX: null,
@@ -1148,6 +1165,24 @@ const String _script = r'''
       }
     }
 
+    if (CUSTOM_SETS.length > 0) {
+      bodyHtml += '<div class="vc-sec-head"><div class="vc-sec-title">✦ CUSTOM &amp; DOWNLOADED SETS</div><div class="vc-sec-sub">your saved &amp; imported loud presets</div></div>';
+      for (var cs = 0; cs < CUSTOM_SETS.length; cs++) {
+        var cset = CUSTOM_SETS[cs];
+        var cid = String(cset.id || ('cs_' + cs));
+        var cname = String(cset.name || 'CUSTOM SET').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var cmic = Math.round((Number(cset.mic) || 1) * 100) + '%';
+        var cmake = Math.round((Number(cset.makeup) || 1) * 100) + '%';
+        bodyHtml += '<div class="vc-card" data-vc-custom-card="' + cid + '">';
+        bodyHtml += '  <div class="vc-card-info">';
+        bodyHtml += '    <div class="vc-card-name">' + cname + '</div>';
+        bodyHtml += '    <div class="vc-card-meta" data-vc-custom-meta="' + cid + '">○ TAP TO APPLY · Mic ' + cmic + ' · Drive ' + cmake + '</div>';
+        bodyHtml += '  </div>';
+        bodyHtml += '  <div class="vc-switch" role="switch" tabindex="0" data-vc-custom-toggle="' + cid + '"></div>';
+        bodyHtml += '</div>';
+      }
+    }
+
     var fabSvg = '<svg viewBox="26 0 150 200" aria-hidden="true">';
     fabSvg += '<polygon points="96,8 126,8 99,94 90,112 36,112" fill="#ffffff"/>';
     fabSvg += '<polygon points="126,8 156,8 108,76 166,76 120,131.6 99,94" fill="#c9d8ff"/>';
@@ -1253,6 +1288,38 @@ const String _script = r'''
     var previewBtn = document.getElementById('vc-preview-btn');
     if (previewBtn) {
       previewBtn.addEventListener('click', toggleMicPreview);
+    }
+
+    var customToggles = root.querySelectorAll('[data-vc-custom-toggle]');
+    for (var ct = 0; ct < customToggles.length; ct++) {
+      customToggles[ct].addEventListener('click', function (ev) {
+        var cid = ev.currentTarget.getAttribute('data-vc-custom-toggle');
+        for (var j = 0; j < CUSTOM_SETS.length; j++) {
+          var cs = CUSTOM_SETS[j];
+          if (String(cs.id || ('cs_' + j)) !== cid) continue;
+          settings.activeCustomSetId = cid;
+          if (cs.mic !== undefined) settings.mic = clamp(cs.mic, 0.5, 20);
+          if (cs.makeup !== undefined) settings.makeup = clamp(cs.makeup, 1, 4);
+          if (cs.bass !== undefined) settings.bass = clamp(cs.bass, -6, 16);
+          if (cs.clarity !== undefined) settings.clarity = clamp(cs.clarity, 0, 12);
+          if (cs.gateDb !== undefined) settings.gateDb = clamp(cs.gateDb, -65, -22);
+          if (cs.out !== undefined) settings.out = clamp(cs.out, 1, 5);
+          var boolKeys = [
+            'vecnaOg', 'godmode', 'clarityEq', 'noiseGate', 'deEsser',
+            'studioAir', 'wider', 'quickHaas', 'bassPunch', 'subBass',
+            'megaphone', 'pitchProof', 'limiter'
+          ];
+          for (var bk = 0; bk < boolKeys.length; bk++) {
+            var k = boolKeys[bk];
+            if (typeof cs[k] === 'boolean') settings[k] = cs[k];
+          }
+          settings.talky = false;
+          saveSettings();
+          applyAudioSettings();
+          updatePanel();
+          break;
+        }
+      });
     }
 
     var switches = root.querySelectorAll('[data-vc-toggle]');
@@ -1386,6 +1453,16 @@ const String _script = r'''
           meta.textContent = (on ? '● ACTIVE ' : '○ STANDBY ') + it.tag + ' · ' + it.desc;
         }
       }
+    }
+
+    for (var j = 0; j < CUSTOM_SETS.length; j++) {
+      var cs = CUSTOM_SETS[j];
+      var cid = String(cs.id || ('cs_' + j));
+      var cOn = settings.activeCustomSetId === cid;
+      var cCard = panelEl.querySelector('[data-vc-custom-card="' + cid + '"]');
+      var cSw = panelEl.querySelector('[data-vc-custom-toggle="' + cid + '"]');
+      if (cCard) cCard.classList.toggle('vc-on', cOn);
+      if (cSw) cSw.classList.toggle('vc-on', cOn);
     }
 
     function setSlider(id, outId, val, label) {
