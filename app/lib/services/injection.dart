@@ -1378,6 +1378,7 @@ const String _script = r'''
       settings.bass = 0;
       settings.clarity = 0;
       settings.out = 1.0;
+      settings.activeCustomSetId = null;
       saveSettings();
       applyAudioSettings();
       updatePanel();

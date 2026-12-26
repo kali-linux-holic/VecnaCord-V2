@@ -178,6 +178,8 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
                           ? PhoneShell(
                               token: _token!,
                               onLogout: _logout,
+                              onOpenHub: () =>
+                                  setState(() => _enteredDiscord = false),
                             )
                           : DiscordShell(
                               token: _token!,

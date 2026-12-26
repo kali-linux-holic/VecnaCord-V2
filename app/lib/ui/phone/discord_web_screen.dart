@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../services/custom_sets_store.dart';
 import '../../theme.dart';
 import '../discord_web_view.dart';
 
@@ -11,14 +12,14 @@ class DiscordWebScreen extends StatefulWidget {
     required this.title,
     required this.initialUrl,
     required this.onLogout,
-    this.customSets = const <Map<String, dynamic>>[],
+    this.customSets,
   });
 
   final String token;
   final String title;
   final String initialUrl;
   final Future<void> Function() onLogout;
-  final List<Map<String, dynamic>> customSets;
+  final List<Map<String, dynamic>>? customSets;
 
   @override
   State<DiscordWebScreen> createState() => _DiscordWebScreenState();
@@ -26,9 +27,29 @@ class DiscordWebScreen extends StatefulWidget {
 
 class _DiscordWebScreenState extends State<DiscordWebScreen> {
   InAppWebViewController? _web;
+  List<Map<String, dynamic>>? _loadedSets;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.customSets != null) {
+      _loadedSets = widget.customSets;
+    } else {
+      _loadSets();
+    }
+  }
+
+  Future<void> _loadSets() async {
+    final sets = await CustomSetsStore().readAll();
+    if (!mounted) return;
+    setState(() {
+      _loadedSets = sets.map((s) => s.toJson()).toList();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final sets = _loadedSets;
     return Scaffold(
       backgroundColor: vecnaBg,
       appBar: AppBar(
@@ -58,13 +79,15 @@ class _DiscordWebScreenState extends State<DiscordWebScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: DiscordWebView(
-          token: widget.token,
-          initialUrl: widget.initialUrl,
-          onLogout: widget.onLogout,
-          customSets: widget.customSets,
-          onControllerReady: (controller) => _web = controller,
-        ),
+        child: sets == null
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 3))
+            : DiscordWebView(
+                token: widget.token,
+                initialUrl: widget.initialUrl,
+                onLogout: widget.onLogout,
+                customSets: sets,
+                onControllerReady: (controller) => _web = controller,
+              ),
       ),
     );
   }

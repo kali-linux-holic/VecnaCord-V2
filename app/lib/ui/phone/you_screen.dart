@@ -12,11 +12,13 @@ class YouScreen extends StatelessWidget {
     required this.me,
     required this.token,
     required this.onLogout,
+    this.onOpenHub,
   });
 
   final Map<String, dynamic> me;
   final String token;
   final Future<void> Function() onLogout;
+  final VoidCallback? onOpenHub;
 
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -119,6 +121,16 @@ class YouScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (onOpenHub != null) ...[
+            _ActionTile(
+              icon: Icons.tune_rounded,
+              title: 'Upgrade / Import Loud Sets',
+              subtitle: 'Custom sets banayein ya kisi aur ka set download karein.',
+              iconColor: const Color(0xFFE11D38),
+              onTap: onOpenHub!,
+            ),
+            const SizedBox(height: 10),
+          ],
           _ActionTile(
             icon: Icons.language_rounded,
             title: 'Open full Discord',

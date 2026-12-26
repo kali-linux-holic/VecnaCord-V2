@@ -13,10 +13,12 @@ class PhoneShell extends StatefulWidget {
     super.key,
     required this.token,
     required this.onLogout,
+    this.onOpenHub,
   });
 
   final String token;
   final Future<void> Function() onLogout;
+  final VoidCallback? onOpenHub;
 
   @override
   State<PhoneShell> createState() => _PhoneShellState();
@@ -168,6 +170,7 @@ class _PhoneShellState extends State<PhoneShell> {
         me: _me!,
         token: widget.token,
         onLogout: widget.onLogout,
+        onOpenHub: widget.onOpenHub,
       ),
     ];
 
