@@ -59,9 +59,9 @@ class ServersScreen extends StatelessWidget {
                   SizedBox(height: 120),
                   EmptyState(
                     icon: Icons.grid_view_rounded,
-                    title: 'Koi server nahi mila',
+                    title: 'No servers found',
                     subtitle:
-                        'Is account me koi server nahi hai, ya token ke permissions limited hain.',
+                        'No servers were found on this account, or token permissions are limited.',
                   ),
                 ],
               )

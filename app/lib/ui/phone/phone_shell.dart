@@ -84,17 +84,17 @@ class _PhoneShellState extends State<PhoneShell> {
   String _friendlyError(Object error) {
     if (error is DiscordApiException) {
       if (error.statusCode == 401) {
-        return 'Token invalid ya expire ho gaya hai. Logout karke naya token daalein.';
+        return 'Token is invalid or expired. Log out and enter a fresh token.';
       }
       if (error.statusCode == 403) {
-        return 'Discord ne is account ke liye request block ki.';
+        return 'Discord blocked this request for the current account.';
       }
       if (error.statusCode == 429) {
-        return 'Discord rate limit. Thodi der baad retry karein.';
+        return 'Discord rate limit reached. Please retry in a moment.';
       }
       return 'Discord API error (${error.statusCode}).';
     }
-    return 'Network error. Internet connection check karein.';
+    return 'Network error. Please check your internet connection.';
   }
 
   @override

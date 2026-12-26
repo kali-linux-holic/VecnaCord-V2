@@ -114,7 +114,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                     accent: const Color(0xFFE11D38),
                     title: 'Upgrade Sets',
                     subtitle:
-                        'Apne khud ke loud & clarity sets banayein aur draggable panel me save karein.',
+                        'Create your own custom loud & clarity sets and save them to the draggable panel.',
                     onTap: _openUpgradeSets,
                   ),
                   const SizedBox(height: 12),
@@ -123,7 +123,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                     accent: vecnaBlurple,
                     title: 'Use Another Set',
                     subtitle:
-                        'Kisi doosre ka set Share Code ya URL se download karke apne panel me daalein.',
+                        'Download someone else\'s set via Share Code or URL and add it to your panel.',
                     onTap: _openUseAnotherSet,
                   ),
                 ],

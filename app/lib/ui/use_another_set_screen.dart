@@ -38,7 +38,7 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
   Future<void> _loadSet() async {
     final raw = _input.text.trim();
     if (raw.isEmpty) {
-      setState(() => _error = 'Set Share Code ya Download URL daalo.');
+      setState(() => _error = 'Please enter a Set Share Code or Download URL.');
       return;
     }
 
@@ -60,7 +60,7 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
       if (parsed == null) {
         setState(() {
           _busy = false;
-          _error = 'Invalid set code ya URL. Valid VECNASET1 code ya JSON link daalo.';
+          _error = 'Invalid set code or URL. Enter a valid VECNASET1 code or JSON link.';
         });
         return;
       }
@@ -72,7 +72,7 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Download fail hua: $e';
+        _error = 'Download failed: $e';
       });
     }
   }
@@ -85,7 +85,7 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '"${set.name}" download hokar aapke draggable red panel me add ho gaya!',
+          '"${set.name}" downloaded and added to your draggable red panel!',
         ),
       ),
     );
@@ -109,7 +109,7 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
         padding: const EdgeInsets.all(18),
         children: [
           const Text(
-            'Kisi doosre ka Loud Set download karein',
+            'Download Someone Else\'s Loud Set',
             style: TextStyle(
               color: vecnaText,
               fontSize: 17,
@@ -118,8 +118,8 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Apne dost ka VECNASET1 Share Code ya preset JSON URL neeche paste karein. '
-            'Save karte hi ye aapke draggable red panel me add ho jayega.',
+            'Paste a friend\'s VECNASET1 Share Code or a preset JSON URL below. '
+            'Once saved, it will appear in your draggable red panel.',
             style: TextStyle(color: vecnaMuted, fontSize: 13, height: 1.45),
           ),
           const SizedBox(height: 16),
@@ -128,8 +128,8 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
             minLines: 3,
             maxLines: 5,
             decoration: InputDecoration(
-              labelText: 'Share Code ya Preset URL',
-              hintText: 'VECNASET1:... ya https://.../preset.json',
+              labelText: 'Share Code or Preset URL',
+              hintText: 'VECNASET1:... or https://.../preset.json',
               errorText: _error,
             ),
           ),

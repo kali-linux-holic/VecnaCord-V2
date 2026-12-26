@@ -45,9 +45,9 @@ class DmsScreen extends StatelessWidget {
                   SizedBox(height: 120),
                   EmptyState(
                     icon: Icons.chat_bubble_outline_rounded,
-                    title: 'Koi DM nahi',
+                    title: 'No DMs yet',
                     subtitle:
-                        'Jab koi aapko direct message karega, wo yahan dikhega.',
+                        'Direct messages will appear here when someone messages you.',
                   ),
                 ],
               )

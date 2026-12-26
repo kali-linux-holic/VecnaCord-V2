@@ -207,7 +207,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
-                          'External link clipboard par copy ho gaya (WebView me blocked).',
+                          'External link copied to clipboard (blocked in WebView).',
                         ),
                       ),
                     );
@@ -281,7 +281,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                 icon: Icons.mic_off_rounded,
                 color: const Color(0xFFB58B00),
                 text:
-                    'Microphone permission denied. VC loud panel kaam nahi karega.',
+                    'Microphone permission denied. Voice loud panel will not work.',
                 actionLabel: 'Settings',
                 onAction: () {
                   openAppSettings();

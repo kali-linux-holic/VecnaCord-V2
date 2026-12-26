@@ -114,8 +114,8 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _loading = false;
         _error = error is DiscordApiException
-            ? 'Messages load nahi hue (${error.statusCode}).'
-            : 'Messages load nahi hue. Internet check karein.';
+            ? 'Could not load messages (${error.statusCode}).'
+            : 'Could not load messages. Please check your internet connection.';
       });
     }
   }
@@ -250,9 +250,9 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() => _sending = false);
       final message = error is DiscordApiException
           ? error.statusCode == 403
-              ? 'Aapko is channel me message bhejne ki permission nahi hai.'
-              : 'Message send nahi hua (${error.statusCode}).'
-          : 'Message send nahi hua. Internet check karein.';
+              ? 'You do not have permission to send messages in this channel.'
+              : 'Failed to send message (${error.statusCode}).'
+          : 'Failed to send message. Please check your internet connection.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
@@ -325,7 +325,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Token expire ya invalid ho gaya hai.',
+                        'Token expired or invalid.',
                         style: TextStyle(color: vecnaText, fontSize: 12.5),
                       ),
                     ),
@@ -379,8 +379,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_messages.isEmpty) {
       return const EmptyState(
         icon: Icons.chat_bubble_outline_rounded,
-        title: 'Abhi koi message nahi',
-        subtitle: 'Neeche se pehla message bhejein.',
+        title: 'No messages yet',
+        subtitle: 'Send the first message below.',
       );
     }
 

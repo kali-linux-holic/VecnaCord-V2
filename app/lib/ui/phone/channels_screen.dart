@@ -60,7 +60,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
         _loading = false;
         _error = error is DiscordApiException
             ? 'Discord API error (${error.statusCode}).'
-            : 'Channels load nahi hue. Internet check karein.';
+            : 'Could not load channels. Please check your internet connection.';
       });
     }
   }
@@ -291,9 +291,9 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                             SizedBox(height: 120),
                             EmptyState(
                               icon: Icons.tag_rounded,
-                              title: 'Koi channel nahi',
+                              title: 'No channels',
                               subtitle:
-                                  'Is server me text ya voice channel nahi mila.',
+                                  'No text or voice channels were found in this server.',
                             ),
                           ],
                         )

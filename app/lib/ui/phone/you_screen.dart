@@ -28,8 +28,8 @@ class YouScreen extends StatelessWidget {
           backgroundColor: vecnaSurfaceHigh,
           title: const Text('Logout?'),
           content: const Text(
-            'VecnaCord ka saved token clear hoga aur token screen par wapas aa jaoge. '
-            'Official Discord account logout nahi hoga.',
+            'Your saved VecnaCord token will be cleared and you will return to the login screen. '
+            'Your official Discord session will remain logged in.',
             style: TextStyle(height: 1.4),
           ),
           actions: [
@@ -125,7 +125,7 @@ class YouScreen extends StatelessWidget {
             _ActionTile(
               icon: Icons.tune_rounded,
               title: 'Upgrade / Import Loud Sets',
-              subtitle: 'Custom sets banayein ya kisi aur ka set download karein.',
+              subtitle: 'Create custom sets or download someone else\'s set.',
               iconColor: const Color(0xFFE11D38),
               onTap: onOpenHub!,
             ),
@@ -134,7 +134,7 @@ class YouScreen extends StatelessWidget {
           _ActionTile(
             icon: Icons.language_rounded,
             title: 'Open full Discord',
-            subtitle: 'Real Discord web UI — reactions, replies, voice, sab kuch.',
+            subtitle: 'Full Discord web UI — reactions, replies, voice, and more.',
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -152,7 +152,7 @@ class YouScreen extends StatelessWidget {
           _ActionTile(
             icon: Icons.logout_rounded,
             title: 'Logout',
-            subtitle: 'Sirf VecnaCord se. Official Discord logged in rahega.',
+            subtitle: 'Only from VecnaCord. Official Discord stays logged in.',
             iconColor: vecnaRed,
             onTap: () => _confirmLogout(context),
           ),
@@ -182,8 +182,8 @@ class YouScreen extends StatelessWidget {
                 ),
                 SizedBox(height: 8),
                 Text(
-                  'Token device ke secure storage me encrypted rehta hai. '
-                  'Kisi ke saath share mat karo. Logout par token delete ho jata hai.',
+                  'Your token stays encrypted in device secure storage. '
+                  'Never share it with anyone. Logging out deletes the saved token.',
                   style: TextStyle(
                     color: vecnaMuted,
                     fontSize: 12.5,

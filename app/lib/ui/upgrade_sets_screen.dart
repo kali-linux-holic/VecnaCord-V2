@@ -45,7 +45,7 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '"${saved.name}" draggable VECNA // CORD panel me add ho gaya!',
+          '"${saved.name}" added to your draggable VECNA // CORD panel!',
         ),
       ),
     );
@@ -62,7 +62,7 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Set Share Code copy ho gaya! Kisi ko bhi bhej sakte ho.'),
+        content: Text('Set Share Code copied! You can send it to anyone.'),
       ),
     );
   }
@@ -105,7 +105,7 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
                         ),
                         const SizedBox(height: 14),
                         const Text(
-                          'Apna Khud Ka Loud Set Banao',
+                          'Create Your Own Loud Set',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: vecnaText,
@@ -115,8 +115,8 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Gain, Bass, Clarity EQ aur FX set karke save karo — '
-                          'ye turant aapke draggable red panel me add ho jayega.',
+                          'Tune Gain, Bass, Clarity EQ, and FX then save — '
+                          'it will be added straight to your draggable red panel.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: vecnaMuted,

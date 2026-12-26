@@ -30,11 +30,11 @@ class _TokenGateState extends State<TokenGate> {
   Future<void> _submit() async {
     final token = sanitizeToken(_controller.text);
     if (token.isEmpty) {
-      setState(() => _error = 'Token daalo pehle.');
+      setState(() => _error = 'Please enter a token first.');
       return;
     }
     if (!isPlausibleDiscordToken(token)) {
-      setState(() => _error = 'Ye valid Discord token nahi lag raha.');
+      setState(() => _error = 'This does not look like a valid Discord token.');
       return;
     }
     setState(() {
@@ -47,7 +47,7 @@ class _TokenGateState extends State<TokenGate> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = 'Token save nahi hua: $e';
+        _error = 'Could not save token: $e';
       });
       return;
     }
@@ -78,17 +78,17 @@ class _TokenGateState extends State<TokenGate> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: vecnaSurface,
-        title: const Text('Discord token kaise milega?'),
+        title: const Text('How to get your Discord token?'),
         content: const SingleChildScrollView(
           child: Text(
-            '1. PC browser me discord.com/app kholo aur apne account me login karo.\n\n'
-            '2. Ctrl + Shift + I dabao (Developer Tools).\n\n'
-            '3. Console tab kholo aur ye chalao:\n'
+            '1. Open discord.com/app in a PC browser and log into your account.\n\n'
+            '2. Press Ctrl + Shift + I to open Developer Tools.\n\n'
+            '3. Open the Console tab and run:\n'
             '   localStorage.getItem("token")\n\n'
-            '4. Jo token dikhe, use copy karke VecnaCord me paste karo.\n\n'
-            'Agar localStorage undefined aaye, to browser me Discord Token Login '
-            'extension use kar sakte ho, ya kisi trusted PC se token le sakte ho.\n\n'
-            '⚠️ Token apne password jaisa hota hai. Kisi ko mat dena.',
+            '4. Copy the token shown and paste it into VecnaCord.\n\n'
+            'If localStorage returns undefined, use a trusted Discord Token Login '
+            'browser extension or get the token from another PC.\n\n'
+            '⚠️ Treat your token like a password. Never share it with anyone.',
             style: TextStyle(
               color: vecnaText,
               height: 1.5,
@@ -99,7 +99,7 @@ class _TokenGateState extends State<TokenGate> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Samajh gaya'),
+            child: const Text('Got it'),
           ),
         ],
       ),
@@ -132,7 +132,7 @@ class _TokenGateState extends State<TokenGate> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Phone par native app UI, PC par real Discord.\nApna user token daalo aur seedha login ho jao.',
+                    'Native app UI on phone, full Discord on PC.\nPaste your user token to sign in directly.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: vecnaMuted,
@@ -210,7 +210,7 @@ class _TokenGateState extends State<TokenGate> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
-                          'ya phir',
+                          'or',
                           style: TextStyle(
                             color: vecnaMuted.withValues(alpha: 0.8),
                             fontSize: 12,
@@ -224,7 +224,7 @@ class _TokenGateState extends State<TokenGate> {
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _openEmailPasskeyLogin,
                     icon: const Icon(Icons.key_rounded, size: 18),
-                    label: const Text('Email + Password ya Passkey se login'),
+                    label: const Text('Login with Email, Password or Passkey'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: vecnaText,
                       minimumSize: const Size.fromHeight(48),
@@ -239,7 +239,7 @@ class _TokenGateState extends State<TokenGate> {
                     child: TextButton.icon(
                       onPressed: _busy ? null : _showTokenHelp,
                       icon: const Icon(Icons.help_outline_rounded, size: 18),
-                      label: const Text('Token kaise milega?'),
+                      label: const Text('How to get a token?'),
                       style: TextButton.styleFrom(
                         foregroundColor: vecnaMuted,
                       ),
@@ -263,8 +263,8 @@ class _TokenGateState extends State<TokenGate> {
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Token sirf is device par encrypted storage me save hota hai. '
-                            'Kahin aur share mat karna. Logout par token delete ho jayega.',
+                            'Your token is stored encrypted on this device only. '
+                            'Never share it. Logging out deletes the saved token.',
                             style: TextStyle(
                               color: vecnaMuted,
                               fontSize: 12.5,
@@ -277,9 +277,9 @@ class _TokenGateState extends State<TokenGate> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Token kaise milega: Discord app -> Settings -> Advanced -> '
-                    'Developer Mode on -> Console me localStorage token. '
-                    'Sirf apna hi token use karna.',
+                    'How to get your token: Discord Web -> DevTools (Ctrl+Shift+I) -> '
+                    'Console -> localStorage.getItem("token"). '
+                    'Use only your own account token.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFF7A7F88),
