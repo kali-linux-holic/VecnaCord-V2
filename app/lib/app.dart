@@ -50,9 +50,10 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       token = null;
     }
 
-    // If a token is saved, verify it hasn't expired/been revoked (401) before
-    // opening the WebView so the user isn't dumped onto Discord's email/pass page.
-    if (token != null && token.isNotEmpty) {
+    // On Android native UI, verify the saved token isn't 401-expired before
+    // opening PhoneShell; on Windows WebView, let the real browser handle it
+    // without sending mismatched Android REST headers.
+    if (Platform.isAndroid && token != null && token.isNotEmpty) {
       final api = DiscordApi(token);
       try {
         await api.getMe().timeout(const Duration(seconds: 6));
@@ -95,8 +96,6 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   Future<void> _login(String token) async {
     final clean = sanitizeToken(token);
     await _store.write(clean);
-    // Set custom status note once right on token login (best-effort, non-blocking).
-    _applyInitialStatus(clean);
     final sets = await _setsStore.readAll();
     if (!mounted) return;
     setState(() {
@@ -104,19 +103,6 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       _customSets = sets;
       _enteredDiscord = false;
     });
-  }
-
-  Future<void> _applyInitialStatus(String token) async {
-    final api = DiscordApi(token);
-    try {
-      await api
-          .setCustomStatus('discord.gg/signtogod on top')
-          .timeout(const Duration(seconds: 6));
-    } catch (_) {
-      // Never block login if status update fails or is rate-limited.
-    } finally {
-      api.dispose();
-    }
   }
 
   Future<void> _logout() async {
