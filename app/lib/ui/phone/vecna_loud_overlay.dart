@@ -674,7 +674,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
           const SizedBox(width: 8),
           Switch(
             value: on,
-            activeThumbColor: Colors.white,
+            activeColor: Colors.white,
             activeTrackColor: const Color(0xFF9E1328),
             inactiveThumbColor: const Color(0xFF8C5A63),
             inactiveTrackColor: const Color(0xFF261015),
@@ -749,7 +749,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
           const SizedBox(width: 8),
           Switch(
             value: on,
-            activeThumbColor: Colors.white,
+            activeColor: Colors.white,
             activeTrackColor: const Color(0xFF9E1328),
             inactiveThumbColor: const Color(0xFF8C5A63),
             inactiveTrackColor: const Color(0xFF261015),

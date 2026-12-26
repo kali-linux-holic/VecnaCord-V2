@@ -409,7 +409,7 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
           fontWeight: FontWeight.w700,
         ),
       ),
-      activeThumbColor: Colors.white,
+      activeColor: Colors.white,
       activeTrackColor: const Color(0xFF9E1328),
       value: val,
       onChanged: onChanged,
