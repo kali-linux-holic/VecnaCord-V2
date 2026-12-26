@@ -26,7 +26,9 @@ class CustomSet {
     this.subBass = false,
     this.megaphone = false,
     this.pitchProof = false,
+    this.reverb = false,
     this.limiter = true,
+    this.isSpecial = false,
   });
 
   final String id;
@@ -50,7 +52,9 @@ class CustomSet {
   final bool subBass;
   final bool megaphone;
   final bool pitchProof;
+  final bool reverb;
   final bool limiter;
+  final bool isSpecial;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -74,7 +78,9 @@ class CustomSet {
         'subBass': subBass,
         'megaphone': megaphone,
         'pitchProof': pitchProof,
+        'reverb': reverb,
         'limiter': limiter,
+        if (isSpecial) 'special': true,
       };
 
   static CustomSet fromJson(Map<String, dynamic> json, {String? overrideId}) {
@@ -89,10 +95,15 @@ class CustomSet {
     }
 
     final rawName = (json['name']?.toString() ?? '').trim();
+    final idStr = (json['id']?.toString() ?? '').trim();
+    final isSpec = json['special'] == true ||
+        json['isSpecial'] == true ||
+        idStr.startsWith('vecna_special_');
+
     return CustomSet(
       id: overrideId ??
-          ((json['id']?.toString() ?? '').isNotEmpty
-              ? json['id'].toString()
+          (idStr.isNotEmpty
+              ? idStr
               : DateTime.now().microsecondsSinceEpoch.toString()),
       name: rawName.isEmpty ? 'CUSTOM SET' : rawName,
       author: (json['author']?.toString() ?? 'You').trim(),
@@ -114,7 +125,9 @@ class CustomSet {
       subBass: boolOr('subBass', false),
       megaphone: boolOr('megaphone', false),
       pitchProof: boolOr('pitchProof', false),
+      reverb: boolOr('reverb', false),
       limiter: boolOr('limiter', true),
+      isSpecial: isSpec,
     );
   }
 
@@ -128,9 +141,11 @@ class CustomSet {
     if (text.isEmpty) return null;
     try {
       String jsonText = text;
-      if (text.startsWith('VECNASET1:')) {
-        final b64 = text.substring('VECNASET1:'.length).trim();
-        jsonText = utf8.decode(base64Url.decode(base64.normalize(b64)));
+      final markerIdx = text.indexOf('VECNASET1:');
+      if (markerIdx >= 0) {
+        final tail = text.substring(markerIdx + 'VECNASET1:'.length).trim();
+        final token = tail.split(RegExp(r'\s+')).first;
+        jsonText = utf8.decode(base64Url.decode(base64.normalize(token)));
       }
       final decoded = jsonDecode(jsonText);
       if (decoded is Map) {
@@ -190,6 +205,47 @@ class CustomSetsStore {
     return current;
   }
 
+  /// Downloads/exports a set as a `.vecnaset.json` file to the user's
+  /// Downloads folder (or safe fallback) and returns the full file path.
+  Future<String> downloadSetToFile(CustomSet set) async {
+    final safeName = set.name
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    final fileName =
+        '${safeName.isEmpty ? 'vecna_set' : safeName}.vecnaset.json';
+
+    Directory targetDir;
+    if (Platform.isWindows) {
+      final home = Platform.environment['USERPROFILE'] ?? '.';
+      targetDir = Directory('$home${Platform.pathSeparator}Downloads'
+          '${Platform.pathSeparator}VecnaCord Sets');
+    } else if (Platform.isAndroid) {
+      final androidDownloads = Directory('/storage/emulated/0/Download/VecnaCord Sets');
+      targetDir = androidDownloads;
+    } else {
+      targetDir = Directory('${Directory.systemTemp.path}'
+          '${Platform.pathSeparator}VecnaCord Sets');
+    }
+
+    try {
+      await targetDir.create(recursive: true);
+      final file = File('${targetDir.path}${Platform.pathSeparator}$fileName');
+      const encoder = JsonEncoder.withIndent('  ');
+      await file.writeAsString(encoder.convert(set.toJson()), flush: true);
+      return file.path;
+    } catch (_) {
+      final fallbackDir = Directory(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}VecnaCord Sets',
+      );
+      await fallbackDir.create(recursive: true);
+      final file = File('${fallbackDir.path}${Platform.pathSeparator}$fileName');
+      const encoder = JsonEncoder.withIndent('  ');
+      await file.writeAsString(encoder.convert(set.toJson()), flush: true);
+      return file.path;
+    }
+  }
+
   Future<CustomSet?> downloadFromUrl(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
     if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
@@ -200,7 +256,8 @@ class CustomSetsStore {
       final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
       final res = await req.close().timeout(const Duration(seconds: 12));
       if (res.statusCode < 200 || res.statusCode >= 300) return null;
-      final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 12));
+      final body =
+          await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 12));
       return CustomSet.tryDecode(body);
     } finally {
       client.close(force: true);

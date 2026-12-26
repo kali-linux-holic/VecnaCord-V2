@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/custom_sets_store.dart';
+import '../services/discord_api.dart';
 import '../theme.dart';
+import 'set_added_animation.dart';
 
 class UpgradeSetsScreen extends StatefulWidget {
-  const UpgradeSetsScreen({super.key, required this.store});
+  const UpgradeSetsScreen({
+    super.key,
+    required this.store,
+    required this.token,
+  });
 
   final CustomSetsStore store;
+  final String token;
 
   @override
   State<UpgradeSetsScreen> createState() => _UpgradeSetsScreenState();
@@ -42,13 +49,160 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
     final updated = await widget.store.addOrReplace(saved);
     if (!mounted) return;
     setState(() => _sets = updated);
+
+    showSetAddedAnimation(
+      context,
+      setName: saved.name,
+      isSpecial: saved.isSpecial,
+    );
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          '"${saved.name}" added to your draggable VECNA // CORD panel!',
+        content: Text('"${saved.name}" added to your draggable panel!'),
+        action: SnackBarAction(
+          label: 'Download Set',
+          onPressed: () => _downloadSet(saved),
         ),
       ),
     );
+  }
+
+  Future<void> _downloadSet(CustomSet set) async {
+    try {
+      final path = await widget.store.downloadSetToFile(set);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          backgroundColor: vecnaSurface,
+          title: const Text('Set Downloaded'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '"${set.name}" has been saved to:',
+                style: const TextStyle(color: vecnaMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              SelectableText(
+                path,
+                style: const TextStyle(
+                  color: vecnaText,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: path));
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('File path copied!')),
+                  );
+                }
+              },
+              child: const Text('Copy Path'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              style: FilledButton.styleFrom(minimumSize: const Size(80, 40)),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to download set: $e')),
+      );
+    }
+  }
+
+  Future<void> _sendToDm(CustomSet set) async {
+    final idController = TextEditingController();
+    final userId = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: vecnaSurface,
+        title: const Text('Send Set to DM'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Enter the Discord User ID to send "${set.name}" directly to their DM:',
+              style: const TextStyle(color: vecnaMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: idController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Discord User ID',
+                hintText: '123456789012345678',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(idController.text.trim()),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE11D38),
+              minimumSize: const Size(90, 40),
+            ),
+            child: const Text('Send'),
+          ),
+        ],
+      ),
+    );
+    idController.dispose();
+
+    if (userId == null || userId.isEmpty) return;
+
+    final api = DiscordApi(widget.token);
+    try {
+      final dm = await api.createDm(userId);
+      final channelId = dm['id']?.toString() ?? '';
+      if (channelId.isEmpty) {
+        throw Exception('DM channel ID not returned.');
+      }
+      final msg = '**VecnaCord Set: ${set.name}**\n'
+          'Mic ${(set.mic * 100).round()}% | Drive ${(set.makeup * 100).round()}% | '
+          'Bass ${set.bass >= 0 ? '+' : ''}${set.bass.round()} dB | '
+          'Clarity +${set.clarity.toStringAsFixed(1)} dB\n'
+          'Import in VecnaCord → Use Another Set:\n'
+          '```${set.encodeShareCode()}```';
+      await api.sendMessage(channelId, msg);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"${set.name}" sent to user $userId DM!')),
+      );
+    } on DiscordApiException catch (e) {
+      if (!mounted) return;
+      final err = e.statusCode == 403
+          ? 'Cannot DM this user (DMs closed or not friends/shared server).'
+          : 'Discord error (${e.statusCode}): check the User ID.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to send DM: $e')),
+      );
+    } finally {
+      api.dispose();
+    }
   }
 
   Future<void> _delete(CustomSet set) async {
@@ -148,17 +302,37 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
                       decoration: BoxDecoration(
                         color: const Color(0xFF14090C),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFF4A1520)),
+                        border: Border.all(
+                          color: s.isSpecial
+                              ? const Color(0xFF2347E8)
+                              : const Color(0xFF4A1520),
+                        ),
                       ),
                       child: ListTile(
-                        contentPadding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-                        title: Text(
-                          s.name,
-                          style: const TextStyle(
-                            color: vecnaText,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
+                        contentPadding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                        title: Row(
+                          children: [
+                            if (s.isSpecial) ...[
+                              const Icon(
+                                Icons.bolt_rounded,
+                                color: Color(0xFFFF4D6D),
+                                size: 17,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Expanded(
+                              child: Text(
+                                s.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: vecnaText,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         subtitle: Text(
                           'Mic ${(s.mic * 100).round()}% · Drive ${(s.makeup * 100).round()}% · '
@@ -170,25 +344,82 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
                           ),
                         ),
                         onTap: () => _openEditor(s),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Copy Share Code',
-                              onPressed: () => _copyShareCode(s),
-                              icon: const Icon(
-                                Icons.share_rounded,
-                                color: vecnaMuted,
-                                size: 20,
+                        trailing: PopupMenuButton<String>(
+                          icon: const Icon(
+                            Icons.more_vert_rounded,
+                            color: vecnaMuted,
+                          ),
+                          color: vecnaSurface,
+                          onSelected: (action) {
+                            switch (action) {
+                              case 'download':
+                                _downloadSet(s);
+                              case 'dm':
+                                _sendToDm(s);
+                              case 'copy':
+                                _copyShareCode(s);
+                              case 'edit':
+                                _openEditor(s);
+                              case 'delete':
+                                _delete(s);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'download',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.download_rounded, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Download Set'),
+                                ],
                               ),
                             ),
-                            IconButton(
-                              tooltip: 'Delete Set',
-                              onPressed: () => _delete(s),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: vecnaRed,
-                                size: 20,
+                            PopupMenuItem(
+                              value: 'dm',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.send_rounded, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Send to DM'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'copy',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.copy_rounded, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Copy Share Code'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.edit_rounded, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Edit Set'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: vecnaRed,
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text(
+                                    'Delete Set',
+                                    style: TextStyle(color: vecnaRed),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -233,6 +464,7 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
   late bool _subBass = widget.existing?.subBass ?? false;
   late bool _megaphone = widget.existing?.megaphone ?? false;
   late bool _pitchProof = widget.existing?.pitchProof ?? false;
+  late bool _reverb = widget.existing?.reverb ?? false;
   late bool _limiter = widget.existing?.limiter ?? true;
 
   @override
@@ -265,7 +497,9 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
       subBass: _subBass,
       megaphone: _megaphone,
       pitchProof: _pitchProof,
+      reverb: _reverb,
       limiter: _limiter,
+      isSpecial: widget.existing?.isSpecial ?? false,
     );
     Navigator.of(context).pop(set);
   }
@@ -337,6 +571,7 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
           _toggle('STUDIO AIR', _studioAir, (v) => setState(() => _studioAir = v)),
           _toggle('BASS PUNCH', _bassPunch, (v) => setState(() => _bassPunch = v)),
           _toggle('SUB-BASS 808', _subBass, (v) => setState(() => _subBass = v)),
+          _toggle('REVERB ARENA', _reverb, (v) => setState(() => _reverb = v)),
           _toggle('WIDER', _wider, (v) => setState(() => _wider = v)),
           _toggle('QUICK HAAS', _quickHaas, (v) => setState(() => _quickHaas = v)),
           _toggle('PITCHPROOF', _pitchProof, (v) => setState(() => _pitchProof = v)),

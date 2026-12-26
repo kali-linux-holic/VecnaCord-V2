@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
@@ -20,6 +21,8 @@ class DiscordAuthScreen extends StatefulWidget {
 }
 
 class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
+  InAppWebViewController? _web;
+  Timer? _spinnerSafety;
   bool _captured = false;
   bool _loading = true;
 
@@ -65,6 +68,22 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
 })();
 ''';
 
+  @override
+  void initState() {
+    super.initState();
+    // Never leave the loading spinner stuck over the WebView if subresources
+    // or Passkey/WebAuthn prompts keep the page busy.
+    _spinnerSafety = Timer(const Duration(seconds: 4), () {
+      if (mounted && _loading) setState(() => _loading = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _spinnerSafety?.cancel();
+    super.dispose();
+  }
+
   Future<void> _handleToken(String raw) async {
     if (_captured) return;
     final clean = sanitizeToken(raw);
@@ -91,55 +110,111 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
           'Login with Email / Passkey',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Reload',
+            onPressed: () => _web?.reload(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,
-        child: Stack(
+        child: Column(
           children: [
-            InAppWebView(
-              initialUrlRequest:
-                  URLRequest(url: WebUri('https://discord.com/login')),
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                databaseEnabled: true,
-                thirdPartyCookiesEnabled: true,
-                sharedCookiesEnabled: true,
-                userAgent: androidUserAgent,
-              ),
-              initialUserScripts: UnmodifiableListView<UserScript>([
-                UserScript(
-                  source: _captureScript,
-                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
-                  forMainFrameOnly: true,
-                ),
-              ]),
-              onWebViewCreated: (controller) {
-                controller.addJavaScriptHandler(
-                  handlerName: 'VecnaAuthToken',
-                  callback: (args) async {
-                    if (args.isNotEmpty) {
-                      await _handleToken(args.first.toString());
-                    }
-                    return null;
-                  },
-                );
-              },
-              onLoadStop: (controller, url) async {
-                if (mounted) setState(() => _loading = false);
-              },
-            ),
-            if (_loading)
-              const ColoredBox(
-                color: vecnaBg,
-                child: Center(
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: CircularProgressIndicator(strokeWidth: 3),
+            Expanded(
+              child: Stack(
+                children: [
+                  InAppWebView(
+                    initialUrlRequest:
+                        URLRequest(url: WebUri('https://discord.com/login')),
+                    initialSettings: InAppWebViewSettings(
+                      javaScriptEnabled: true,
+                      domStorageEnabled: true,
+                      databaseEnabled: true,
+                      javaScriptCanOpenWindowsAutomatically: true,
+                      supportMultipleWindows: true,
+                      allowFileAccess: false,
+                      allowContentAccess: false,
+                      thirdPartyCookiesEnabled: true,
+                      sharedCookiesEnabled: true,
+                      userAgent: androidUserAgent,
+                    ),
+                    initialUserScripts: UnmodifiableListView<UserScript>([
+                      UserScript(
+                        source: _captureScript,
+                        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+                        forMainFrameOnly: true,
+                      ),
+                    ]),
+                    onWebViewCreated: (controller) {
+                      _web = controller;
+                      controller.addJavaScriptHandler(
+                        handlerName: 'VecnaAuthToken',
+                        callback: (args) async {
+                          if (args.isNotEmpty) {
+                            await _handleToken(args.first.toString());
+                          }
+                          return null;
+                        },
+                      );
+                    },
+                    onPermissionRequest: (controller, request) async {
+                      final host = request.origin.host.toLowerCase();
+                      final trusted = host == 'discord.com' ||
+                          host.endsWith('.discord.com') ||
+                          host == 'discordapp.com' ||
+                          host.endsWith('.discordapp.com');
+                      return PermissionResponse(
+                        resources: request.resources,
+                        action: trusted
+                            ? PermissionResponseAction.GRANT
+                            : PermissionResponseAction.DENY,
+                      );
+                    },
+                    onCreateWindow: (controller, createWindowAction) async {
+                      final url = createWindowAction.request.url;
+                      if (url != null) {
+                        await controller.loadUrl(urlRequest: URLRequest(url: url));
+                      }
+                      return true;
+                    },
+                    onProgressChanged: (controller, progress) {
+                      if (progress >= 35 && _loading && mounted) {
+                        setState(() => _loading = false);
+                      }
+                    },
+                    onLoadStop: (controller, url) async {
+                      if (mounted && _loading) setState(() => _loading = false);
+                    },
+                    onReceivedError: (controller, request, error) {
+                      if (mounted && _loading) setState(() => _loading = false);
+                    },
                   ),
-                ),
+                  if (_loading)
+                    const ColoredBox(
+                      color: vecnaBg,
+                      child: Center(
+                        child: SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: CircularProgressIndicator(strokeWidth: 3),
+                        ),
+                      ),
+                    ),
+                ],
               ),
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: const Color(0xFF141518),
+              child: const Text(
+                'Note: If Passkey buffers inside embedded WebView, use Email + Password or QR Code.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: vecnaMuted, fontSize: 11.5),
+              ),
+            ),
           ],
         ),
       ),

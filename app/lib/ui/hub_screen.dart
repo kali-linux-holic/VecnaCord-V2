@@ -13,6 +13,7 @@ import 'vecna_logo.dart';
 class VecnaHubScreen extends StatefulWidget {
   const VecnaHubScreen({
     super.key,
+    required this.token,
     required this.store,
     required this.customSetsCount,
     required this.onGoToDiscord,
@@ -20,6 +21,7 @@ class VecnaHubScreen extends StatefulWidget {
     required this.onLogout,
   });
 
+  final String token;
   final CustomSetsStore store;
   final int customSetsCount;
   final VoidCallback onGoToDiscord;
@@ -34,7 +36,10 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
   Future<void> _openUpgradeSets() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => UpgradeSetsScreen(store: widget.store),
+        builder: (_) => UpgradeSetsScreen(
+          store: widget.store,
+          token: widget.token,
+        ),
       ),
     );
     await widget.onSetsChanged();

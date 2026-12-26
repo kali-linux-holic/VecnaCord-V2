@@ -275,6 +275,7 @@ const String _script = r'''
     quickHaas: false,
     bassPunch: true,
     pitchProof: false,
+    reverb: false,
     talky: false,
     limiter: true,
     remoteBoost: true,
@@ -335,6 +336,10 @@ const String _script = r'''
     comp: null,
     makeupGain: null,
     dryGain: null,
+    reverbDelay: null,
+    reverbFb: null,
+    reverbDamp: null,
+    reverbWet: null,
     haasDelay: null,
     haasGain: null,
     merger: null,
@@ -378,7 +383,8 @@ const String _script = r'''
       audio.src, audio.mobilePre, audio.hp, audio.mud, audio.presence,
       audio.bite, audio.air, audio.bass, audio.pitchTilt, audio.analyser,
       audio.gateGain, audio.gain, audio.shaper, audio.comp, audio.makeupGain,
-      audio.dryGain, audio.haasDelay, audio.haasGain, audio.merger,
+      audio.dryGain, audio.reverbDelay, audio.reverbFb, audio.reverbDamp,
+      audio.reverbWet, audio.haasDelay, audio.haasGain, audio.merger,
       audio.limiter, audio.dest, audio.monitorGain
     ];
     for (var i = 0; i < nodes.length; i++) {
@@ -387,7 +393,8 @@ const String _script = r'''
     audio.src = audio.mobilePre = audio.hp = audio.mud = audio.presence = null;
     audio.bite = audio.air = audio.bass = audio.pitchTilt = audio.analyser = null;
     audio.gateGain = audio.gain = audio.shaper = audio.comp = audio.makeupGain = null;
-    audio.dryGain = audio.haasDelay = audio.haasGain = audio.merger = null;
+    audio.dryGain = audio.reverbDelay = audio.reverbFb = audio.reverbDamp = audio.reverbWet = null;
+    audio.haasDelay = audio.haasGain = audio.merger = null;
     audio.limiter = audio.dest = audio.monitorGain = null;
   }
 
@@ -466,6 +473,10 @@ const String _script = r'''
     }
     if (audio.makeupGain) {
       audio.makeupGain.gain.setTargetAtTime(makeupVal, now, 0.02);
+    }
+    if (audio.reverbWet && audio.reverbFb) {
+      audio.reverbWet.gain.setTargetAtTime(settings.reverb ? 0.38 : 0.0, now, 0.02);
+      audio.reverbFb.gain.setTargetAtTime(settings.reverb ? 0.42 : 0.0, now, 0.02);
     }
     if (audio.haasDelay && audio.haasGain) {
       var delayTime = settings.quickHaas ? 0.018 : (settings.wider ? 0.011 : 0.0);
@@ -565,9 +576,26 @@ const String _script = r'''
     shaper.oversample = '4x';
     shaper.curve = makeSaturationCurve(7.5);
 
-    // Stereo widener / Haas stage
+    // Stereo widener / Haas / Arena Reverb stage
     var dryGain = ctx.createGain();
     dryGain.gain.value = 1.0;
+
+    var reverbDelay = ctx.createDelay(0.25);
+    reverbDelay.delayTime.value = 0.055;
+    var reverbDamp = ctx.createBiquadFilter();
+    reverbDamp.type = 'lowpass';
+    reverbDamp.frequency.value = 4200;
+    var reverbFb = ctx.createGain();
+    reverbFb.gain.value = settings.reverb ? 0.42 : 0.0;
+    var reverbWet = ctx.createGain();
+    reverbWet.gain.value = settings.reverb ? 0.38 : 0.0;
+
+    shaper.connect(reverbDelay);
+    reverbDelay.connect(reverbDamp);
+    reverbDamp.connect(reverbFb);
+    reverbFb.connect(reverbDelay);
+    reverbDamp.connect(reverbWet);
+
     var haasDelay = ctx.createDelay(0.05);
     haasDelay.delayTime.value = 0;
     var haasGain = ctx.createGain();
@@ -609,6 +637,8 @@ const String _script = r'''
 
     dryGain.connect(merger, 0, 0);
     dryGain.connect(merger, 0, 1);
+    reverbWet.connect(merger, 0, 0);
+    reverbWet.connect(merger, 0, 1);
     haasGain.connect(merger, 0, 1);
 
     merger.connect(limiter);
@@ -632,6 +662,10 @@ const String _script = r'''
     audio.comp = comp;
     audio.makeupGain = makeupGain;
     audio.dryGain = dryGain;
+    audio.reverbDelay = reverbDelay;
+    audio.reverbFb = reverbFb;
+    audio.reverbDamp = reverbDamp;
+    audio.reverbWet = reverbWet;
     audio.haasDelay = haasDelay;
     audio.haasGain = haasGain;
     audio.merger = merger;
@@ -909,6 +943,7 @@ const String _script = r'''
         { key: 'quickHaas', name: 'QUICK HAAS', tag: '[3D HAAS]', desc: '18ms stereo presence layer' },
         { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch' },
         { key: 'subBass', name: 'SUB-BASS 808', tag: '[+5DB SUB]', desc: 'extra heavy chest bass boost' },
+        { key: 'reverb', name: 'REVERB ARENA', tag: '[STUDIO ROOM]', desc: 'clean arena depth without mud' },
         { key: 'megaphone', name: 'MEGAPHONE', tag: '[MID CUT]', desc: 'aggressive midrange shout' }
       ]
     },
@@ -1132,6 +1167,14 @@ const String _script = r'''
     css += '#vc-rescan:hover { background: #2a1017; }';
     css += '#vc-logout { flex: 0.8; border: 1px solid #3a141c; background: #13080b; color: #9c7980; }';
     css += '#vc-logout:hover { color: #fff; border-color: #8f1123; }';
+    css += '#vc-set-anim { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); animation: vcAnimFade 1.6s ease forwards; }';
+    css += '#vc-set-anim.vc-special { background: rgba(5,8,28,0.65); animation: vcAnimFade 2.1s ease forwards; }';
+    css += '#vc-set-anim .vc-anim-box { padding: 18px 26px; border-radius: 8px; border: 2px solid #e11d38; background: #15060a; color: #fff; text-align: center; box-shadow: 0 0 36px rgba(225,29,56,0.75); animation: vcAnimShake 0.45s ease; }';
+    css += '#vc-set-anim.vc-special .vc-anim-box { border-color: #ff2e4c; background: linear-gradient(135deg, #1b050c 0%, #09123b 100%); box-shadow: 0 0 42px rgba(255,46,76,0.85), 0 0 60px rgba(35,71,232,0.75); }';
+    css += '#vc-set-anim .vc-anim-title { font-size: 16px; font-weight: 900; letter-spacing: 2px; }';
+    css += '#vc-set-anim .vc-anim-name { margin-top: 6px; font-size: 12px; font-weight: 800; color: #c9d8ff; letter-spacing: 1.2px; }';
+    css += '@keyframes vcAnimShake { 0%,100% { transform: scale(1); } 20% { transform: translate(-8px, 4px) scale(1.07); } 45% { transform: translate(7px, -5px) scale(1.04); } 70% { transform: translate(-4px, 3px) scale(1.02); } }';
+    css += '@keyframes vcAnimFade { 0% { opacity: 0; } 12% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }';
 
     var bodyHtml = '';
     bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / DRIVE / EQ</span><span id="vc-tuning-arrow">▼</span></button>';
@@ -1203,7 +1246,7 @@ const String _script = r'''
     html += '    <button class="vc-renew-btn" id="vc-max-loud-btn">⚡ MAX LOUD + CRYSTAL VOICE</button>';
     html += '    <button class="vc-preview-btn" id="vc-preview-btn">🎙 LIVE MIC PREVIEW: OFF</button>';
     html += '    <div class="vc-vu-track"><div class="vc-vu-fill" id="vc-vu-fill"></div></div>';
-    html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 16 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
+    html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 17 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
     html += '  </div>';
     html += '  <div class="vc-body">' + bodyHtml + '</div>';
     html += '  <div class="vc-bottom">';
@@ -1307,7 +1350,7 @@ const String _script = r'''
           var boolKeys = [
             'vecnaOg', 'godmode', 'clarityEq', 'noiseGate', 'deEsser',
             'studioAir', 'wider', 'quickHaas', 'bassPunch', 'subBass',
-            'megaphone', 'pitchProof', 'limiter'
+            'megaphone', 'pitchProof', 'reverb', 'limiter'
           ];
           for (var bk = 0; bk < boolKeys.length; bk++) {
             var k = boolKeys[bk];
@@ -1317,6 +1360,7 @@ const String _script = r'''
           saveSettings();
           applyAudioSettings();
           updatePanel();
+          showSetAddedOverlay(String(cs.name || 'CUSTOM SET'), !!(cs.special || cs.isSpecial));
           break;
         }
       });
@@ -1399,6 +1443,19 @@ const String _script = r'''
     updatePanel();
   }
 
+  function showSetAddedOverlay(name, isSpecial) {
+    var old = document.getElementById('vc-set-anim');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.id = 'vc-set-anim';
+    if (isSpecial) el.className = 'vc-special';
+    var title = isSpecial ? '⚡ VECNA SPECIAL SET ADDED ⚡' : 'SET ADDED';
+    var safeName = String(name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').toUpperCase();
+    el.innerHTML = '<div class="vc-anim-box"><div class="vc-anim-title">' + title + '</div><div class="vc-anim-name">' + safeName + '</div></div>';
+    (document.body || document.documentElement).appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.remove(); }, isSpecial ? 2150 : 1650);
+  }
+
   function updatePanel() {
     if (!panelEl) panelEl = document.getElementById('vecna-loud-panel');
     if (!panelEl) return;
@@ -1412,7 +1469,7 @@ const String _script = r'''
     if (tArrow) tArrow.textContent = settings.tuningOpen ? '▲' : '▼';
 
     var countEl = document.getElementById('vc-active-count');
-    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 16 ACTIVE ]';
+    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 17 ACTIVE ]';
 
     var engEl = document.getElementById('vc-engine-status');
     if (engEl) {

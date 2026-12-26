@@ -156,6 +156,15 @@ class DiscordApi {
     );
   }
 
+  Future<Map<String, dynamic>> createDm(String recipientId) async {
+    final data = await _request(
+      'POST',
+      '/users/@me/channels',
+      body: <String, dynamic>{'recipient_id': recipientId.trim()},
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   List<Map<String, dynamic>> _asMapList(dynamic data) {
     return (data as List)
         .map((e) => Map<String, dynamic>.from(e as Map))

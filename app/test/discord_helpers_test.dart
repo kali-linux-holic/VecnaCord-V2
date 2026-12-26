@@ -79,6 +79,20 @@ void main() {
       expect(decoded!.name, 'BRUTAL TEST');
       expect(decoded.mic, 12.0);
       expect(decoded.makeup, 3.0);
+      expect(decoded.isSpecial, isFalse);
+    });
+
+    test('preserves special flag for Vecna Special sets', () {
+      const specialSet = CustomSet(
+        id: 'vecna_special_03',
+        name: '03 REVERB ARENA DOMINATOR',
+        reverb: true,
+        isSpecial: true,
+      );
+      final decoded = CustomSet.tryDecode(specialSet.encodeShareCode());
+      expect(decoded, isNotNull);
+      expect(decoded!.isSpecial, isTrue);
+      expect(decoded.reverb, isTrue);
     });
   });
 }

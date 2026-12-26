@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/custom_sets_store.dart';
 import '../theme.dart';
+import 'set_added_animation.dart';
 
 /// Allows downloading/importing someone else's custom set using a Share Code
 /// (`VECNASET1:...` / JSON) or a direct URL.
@@ -81,6 +82,15 @@ class _UseAnotherSetScreenState extends State<UseAnotherSetScreen> {
     final set = _preview;
     if (set == null) return;
     await widget.store.addOrReplace(set);
+    if (!mounted) return;
+    await showSetAddedAnimation(
+      context,
+      setName: set.name,
+      isSpecial: set.isSpecial,
+    );
+    await Future<void>.delayed(
+      Duration(milliseconds: set.isSpecial ? 1900 : 1300),
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

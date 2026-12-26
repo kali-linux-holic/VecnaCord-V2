@@ -167,6 +167,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
                   ? TokenGate(onToken: _login)
                   : !_enteredDiscord
                       ? VecnaHubScreen(
+                          token: _token!,
                           store: _setsStore,
                           customSetsCount: _customSets.length,
                           onGoToDiscord: () =>

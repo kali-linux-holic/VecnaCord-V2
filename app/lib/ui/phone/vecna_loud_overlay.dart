@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../services/custom_sets_store.dart';
+import '../set_added_animation.dart';
 import 'discord_web_screen.dart';
 
 /// Persistent draggable red side button + VECNA // CORD loud control panel
@@ -57,6 +58,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
     'bassPunch': true,
     'subBass': false,
     'megaphone': false,
+    'reverb': false,
     'talky': false,
     'limiter': true,
     'remoteBoost': true,
@@ -89,6 +91,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
         (key: 'quickHaas', name: 'QUICK HAAS', tag: '[3D HAAS]', desc: '18ms stereo presence layer'),
         (key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch'),
         (key: 'subBass', name: 'SUB-BASS 808', tag: '[+5DB SUB]', desc: 'extra heavy chest bass boost'),
+        (key: 'reverb', name: 'REVERB ARENA', tag: '[STUDIO ROOM]', desc: 'clean arena depth without mud'),
         (key: 'megaphone', name: 'MEGAPHONE', tag: '[MID CUT]', desc: 'aggressive midrange shout'),
       ],
     ),
@@ -348,7 +351,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                '[ $_activeCount / 16 ACTIVE ]',
+                                '[ $_activeCount / 17 ACTIVE ]',
                                 style: const TextStyle(
                                   color: Color(0xFF9C7980),
                                   fontSize: 10.5,
@@ -774,10 +777,16 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                 _modules['subBass'] = cs.subBass;
                 _modules['megaphone'] = cs.megaphone;
                 _modules['pitchProof'] = cs.pitchProof;
+                _modules['reverb'] = cs.reverb;
                 _modules['limiter'] = cs.limiter;
                 _modules['talky'] = false;
               });
               _saveSettings();
+              showSetAddedAnimation(
+                context,
+                setName: cs.name,
+                isSpecial: cs.isSpecial,
+              );
             },
           ),
         ],
