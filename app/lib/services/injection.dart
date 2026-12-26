@@ -123,33 +123,25 @@ const String _script = r'''
   }
 
   var channelsEnteredAt = 0;
+  var localLogoutRequested = false;
 
   function checkLoginState() {
     try {
       if (location.pathname.indexOf('/channels') === 0) {
         if (!channelsEnteredAt) channelsEnteredAt = Date.now();
-        // Only clear retry counter once we have stayed on /channels for > 6s
-        // (proving Discord accepted the token rather than immediately bouncing to /login).
         if (Date.now() - channelsEnteredAt > 6000) {
           sessionStorage.removeItem('vecna_login_attempts');
-          sessionStorage.removeItem('vecna_logout_requested');
         }
       } else if (TOKEN && location.pathname.indexOf('/login') === 0) {
         channelsEnteredAt = 0;
-        var requested = false;
-        try { requested = sessionStorage.getItem('vecna_logout_requested') === '1'; } catch (e2) {}
-        if (requested) {
+        if (localLogoutRequested) {
           safeLogout();
         } else {
           var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
-          if (attempts < 1) {
+          if (attempts < 3) {
             sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
-            setTokenDirect();
-            setTimeout(function () { location.replace('/channels/@me'); }, 450);
-          } else {
-            // Saved token was rejected by Discord (even via SPA route); return to TokenGate.
-            sessionStorage.removeItem('vecna_login_attempts');
-            safeLogout();
+            if (!setTokenDirect()) setTokenViaIframe();
+            setTimeout(function () { location.replace('/channels/@me'); }, 700);
           }
         }
       }
@@ -166,7 +158,7 @@ const String _script = r'''
   }
 
   function safeLogout() {
-    try { sessionStorage.setItem('vecna_logout_requested', '1'); } catch (e) {}
+    localLogoutRequested = true;
     var tries = 0;
     function call() {
       try {

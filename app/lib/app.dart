@@ -57,7 +57,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       try {
         await api.getMe().timeout(const Duration(seconds: 6));
       } on DiscordApiException catch (e) {
-        if (e.statusCode == 401 || e.statusCode == 403) {
+        if (e.statusCode == 401) {
           token = null;
           try {
             await _store.clear();
