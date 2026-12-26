@@ -5,6 +5,7 @@ import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'dms_screen.dart';
 import 'servers_screen.dart';
+import 'vecna_loud_overlay.dart';
 import 'you_screen.dart';
 
 class PhoneShell extends StatefulWidget {
@@ -172,7 +173,15 @@ class _PhoneShellState extends State<PhoneShell> {
 
     return Scaffold(
       backgroundColor: vecnaBg,
-      body: IndexedStack(index: _tab, children: pages),
+      body: Stack(
+        children: [
+          IndexedStack(index: _tab, children: pages),
+          VecnaLoudOverlay(
+            token: widget.token,
+            onLogout: widget.onLogout,
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (index) => setState(() => _tab = index),

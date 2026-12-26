@@ -238,19 +238,23 @@ const String _script = r'''
   // 2. VECNA // CORD ULTRA-LOUD & CRYSTAL-CLEAR DSP ENGINE
   // ---------------------------------------------------------------------
   var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
-  var SETTINGS_KEY = 'vecna_loud_settings_v3';
+  var SETTINGS_KEY = 'vecna_loud_settings_v4';
   var DEFAULTS = {
-    mic: IS_MOBILE ? 6.5 : 5.0, // 0.5 .. 16.0 (50% .. 1600%)
-    makeup: IS_MOBILE ? 2.2 : 1.8, // 1.0 .. 3.5 post-comp RMS drive
-    bass: 5,             // -6 .. 14 dB
-    clarity: 7.0,        // 0 .. 12 dB vocal presence
-    out: 2.2,            // 1.0 .. 5.0 (100% .. 500% incoming VC)
+    mic: IS_MOBILE ? 8.0 : 6.0, // 0.5 .. 20.0 (50% .. 2000%)
+    makeup: IS_MOBILE ? 2.4 : 2.0, // 1.0 .. 4.0 post-comp RMS drive
+    bass: 6,             // -6 .. 16 dB
+    clarity: 8.0,        // 0 .. 12 dB vocal presence
+    out: 2.5,            // 1.0 .. 5.0 (100% .. 500% incoming VC)
     gateDb: -50,         // -65 .. -22 dB
-    // 12 toggleable modules
+    // 16 toggleable modules
     vecnaOg: true,
     godmode: true,
     clarityEq: true,
     noiseGate: true,
+    deEsser: true,
+    subBass: false,
+    megaphone: false,
+    studioAir: true,
     wider: false,
     quickHaas: false,
     bassPunch: true,
@@ -371,10 +375,10 @@ const String _script = r'''
   }
 
   function effectiveMicGain() {
-    var base = clamp(settings.mic, 0.5, 16.0);
-    if (settings.godmode) return clamp(Math.max(base, 8.0), 0.5, 16.0);
+    var base = clamp(settings.mic, 0.5, 20.0);
+    if (settings.godmode) return clamp(Math.max(base, 10.0), 0.5, 20.0);
     if (settings.vecnaOg) return base;
-    if (settings.talky) return clamp(Math.min(base, 3.0), 0.5, 16.0);
+    if (settings.talky) return clamp(Math.min(base, 3.2), 0.5, 20.0);
     return 1.0;
   }
 
@@ -385,30 +389,36 @@ const String _script = r'''
 
     var clarityOn = !!settings.clarityEq || !!settings.vecnaOg || !!settings.talky;
     var clarityBoost = clarityOn ? clamp(settings.clarity, 0, 12) : 0;
-    var bassVal = settings.bassPunch ? clamp(settings.bass, -6, 14) : 0;
+    var bassVal = settings.bassPunch ? clamp(settings.bass, -6, 16) : 0;
+    if (settings.subBass) bassVal = clamp(bassVal + 5, -6, 18);
     var micVal = effectiveMicGain();
     var compOn = !!settings.vecnaOg || !!settings.godmode || !!settings.talky;
     var makeupVal = settings.godmode
-        ? clamp(settings.makeup, 1.0, 3.5)
-        : (settings.vecnaOg ? clamp(Math.min(settings.makeup, 2.0), 1.0, 3.5) : 1.0);
+        ? clamp(settings.makeup, 1.0, 4.0)
+        : (settings.vecnaOg ? clamp(Math.min(settings.makeup, 2.2), 1.0, 4.0) : 1.0);
 
     if (audio.mobilePre) {
-      audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 1.65 : 1.0, now, 0.02);
+      audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 1.8 : 1.0, now, 0.02);
     }
     if (audio.hp) {
-      audio.hp.frequency.setTargetAtTime(clarityOn ? 115 : 65, now, 0.02);
+      audio.hp.frequency.setTargetAtTime(settings.megaphone ? 340 : (clarityOn ? 115 : 65), now, 0.02);
     }
     if (audio.mud) {
-      audio.mud.gain.setTargetAtTime(clarityOn ? -4.5 : 0, now, 0.02);
+      audio.mud.gain.setTargetAtTime(settings.megaphone ? 5.0 : (clarityOn ? -4.5 : 0), now, 0.02);
+      audio.mud.frequency.setTargetAtTime(settings.megaphone ? 1400 : 280, now, 0.02);
     }
     if (audio.presence) {
       audio.presence.gain.setTargetAtTime(clarityBoost, now, 0.02);
     }
     if (audio.bite) {
-      audio.bite.gain.setTargetAtTime(clarityOn ? Math.min(5.5, clarityBoost * 0.55) : 0, now, 0.02);
+      var biteGain = clarityOn ? Math.min(5.5, clarityBoost * 0.55) : 0;
+      if (settings.deEsser) biteGain = Math.min(biteGain, 2.5);
+      audio.bite.gain.setTargetAtTime(biteGain, now, 0.02);
     }
     if (audio.air) {
-      audio.air.gain.setTargetAtTime(clarityOn ? Math.min(4.5, clarityBoost * 0.42) : 0, now, 0.02);
+      var airGain = settings.studioAir ? Math.max(3.5, clarityBoost * 0.45) : (clarityOn ? Math.min(4.0, clarityBoost * 0.35) : 0);
+      if (settings.deEsser) airGain = Math.min(airGain, 2.5);
+      audio.air.gain.setTargetAtTime(airGain, now, 0.02);
     }
     if (audio.bass) {
       audio.bass.gain.setTargetAtTime(bassVal, now, 0.02);
@@ -532,7 +542,7 @@ const String _script = r'''
     comp.release.value = 0.14;
 
     var makeupGain = ctx.createGain();
-    makeupGain.gain.value = clamp(settings.makeup, 1.0, 3.5);
+    makeupGain.gain.value = clamp(settings.makeup, 1.0, 4.0);
 
     var shaper = ctx.createWaveShaper();
     shaper.oversample = '4x';
@@ -866,9 +876,11 @@ const String _script = r'''
       sub: 'high-output studio voice chain',
       items: [
         { key: 'vecnaOg', name: 'VECNA OG', tag: '[DSP PRESET]', desc: 'loud + broadcast compression' },
-        { key: 'godmode', name: 'GODMODE 1600%', tag: '[MAX MAXIMIZER]', desc: '1600% preamp + 4x soft-clip drive' },
+        { key: 'godmode', name: 'GODMODE 2000%', tag: '[MAX MAXIMIZER]', desc: '2000% preamp + 4x soft-clip drive' },
         { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[3-BAND CRYSTAL]', desc: '115Hz cut, -4.5dB mud, +5.2kHz bite' },
-        { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' }
+        { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' },
+        { key: 'deEsser', name: 'DE-ESSER', tag: '[HARSH GUARD]', desc: 'tames sharp S/T hiss at max gain' },
+        { key: 'studioAir', name: 'STUDIO AIR', tag: '[9.5KHZ CRISP]', desc: 'adds clean condenser sparkle' }
       ]
     },
     {
@@ -878,7 +890,9 @@ const String _script = r'''
         { key: 'wider', name: 'WIDER', tag: '[STEREO FX]', desc: 'stereo width expansion' },
         { key: 'pitchProof', name: 'PITCHPROOF', tag: '[TONE SHAPER]', desc: 'thickens thin mic mid-range' },
         { key: 'quickHaas', name: 'QUICK HAAS', tag: '[3D HAAS]', desc: '18ms stereo presence layer' },
-        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch' }
+        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch' },
+        { key: 'subBass', name: 'SUB-BASS 808', tag: '[+5DB SUB]', desc: 'extra heavy chest bass boost' },
+        { key: 'megaphone', name: 'MEGAPHONE', tag: '[MID CUT]', desc: 'aggressive midrange shout' }
       ]
     },
     {
@@ -1036,8 +1050,8 @@ const String _script = r'''
 
     var css = '';
     css += '#vecna-loud-root, #vecna-loud-root * { box-sizing: border-box; font-family: "Consolas", "Segoe UI", Roboto, monospace; }';
-    css += '#vecna-loud-fab { position: fixed; left: 16px; top: 45%; z-index: 2147483646; width: 50px; height: 50px; padding: 9px; border: 1.5px solid #dc143c; border-radius: 14px; background: #2347e8; color: #fff; cursor: grab; box-shadow: 0 8px 26px rgba(0,0,0,0.6), 0 0 14px rgba(220,20,60,0.45); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; transition: transform .12s, box-shadow .15s; }';
-    css += '#vecna-loud-fab:hover { transform: scale(1.06); box-shadow: 0 10px 30px rgba(0,0,0,0.7), 0 0 18px rgba(225,29,56,0.65); }';
+    css += '#vecna-loud-fab { position: fixed; left: 16px; top: 45%; z-index: 2147483646; width: 52px; height: 52px; padding: 10px; border: 1.5px solid #ff4d6d; border-radius: 14px; background: linear-gradient(145deg, #e11d38 0%, #8f0c20 100%); color: #fff; cursor: grab; box-shadow: 0 8px 26px rgba(0,0,0,0.65), 0 0 18px rgba(225,29,56,0.6); display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; transition: transform .12s, box-shadow .15s; }';
+    css += '#vecna-loud-fab:hover { transform: scale(1.07); box-shadow: 0 10px 30px rgba(0,0,0,0.75), 0 0 24px rgba(255,46,76,0.85); }';
     css += '#vecna-loud-fab.vc-dragging { cursor: grabbing; transform: scale(1.04); opacity: 0.92; }';
     css += '#vecna-loud-fab svg { width: 100%; height: 100%; pointer-events: none; }';
 
@@ -1105,12 +1119,12 @@ const String _script = r'''
     var bodyHtml = '';
     bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / DRIVE / EQ</span><span id="vc-tuning-arrow">▼</span></button>';
     bodyHtml += '<div class="vc-tuning-box" id="vc-tuning-box">';
-    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">500%</output></div>';
-    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="16" step="0.25" value="5">';
-    bodyHtml += '  <div class="vc-slider-row"><span>RMS MAXIMIZER DRIVE</span><output id="vc-makeup-out">180%</output></div>';
-    bodyHtml += '  <input id="vc-makeup" type="range" min="1" max="3.5" step="0.1" value="1.8">';
-    bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+5 dB</output></div>';
-    bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="14" step="1" value="5">';
+    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">600%</output></div>';
+    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="20" step="0.25" value="6">';
+    bodyHtml += '  <div class="vc-slider-row"><span>RMS MAXIMIZER DRIVE</span><output id="vc-makeup-out">200%</output></div>';
+    bodyHtml += '  <input id="vc-makeup" type="range" min="1" max="4" step="0.1" value="2">';
+    bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+6 dB</output></div>';
+    bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="16" step="1" value="6">';
     bodyHtml += '  <div class="vc-slider-row"><span>VOCAL CLARITY</span><output id="vc-clarity-out">+7.0 dB</output></div>';
     bodyHtml += '  <input id="vc-clarity" type="range" min="0" max="12" step="0.5" value="7">';
     bodyHtml += '  <div class="vc-slider-row"><span>NOISE GATE THRESHOLD</span><output id="vc-gate-out">-50 dB</output></div>';
@@ -1154,7 +1168,7 @@ const String _script = r'''
     html += '    <button class="vc-renew-btn" id="vc-max-loud-btn">⚡ MAX LOUD + CRYSTAL VOICE</button>';
     html += '    <button class="vc-preview-btn" id="vc-preview-btn">🎙 LIVE MIC PREVIEW: OFF</button>';
     html += '    <div class="vc-vu-track"><div class="vc-vu-fill" id="vc-vu-fill"></div></div>';
-    html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 12 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
+    html += '    <div class="vc-status-row"><span class="vc-count" id="vc-active-count">[ 0 / 16 ACTIVE ]</span><span class="vc-engine" id="vc-engine-status">○ JOIN VC TO HOOK</span></div>';
     html += '  </div>';
     html += '  <div class="vc-body">' + bodyHtml + '</div>';
     html += '  <div class="vc-bottom">';
@@ -1224,11 +1238,13 @@ const String _script = r'''
       settings.limiter = true;
       settings.remoteBoost = true;
       settings.talky = false;
-      settings.mic = IS_MOBILE ? 12.0 : 10.0;
-      settings.makeup = IS_MOBILE ? 3.0 : 2.6;
-      settings.bass = 7;
-      settings.clarity = 9.0;
-      settings.out = 3.5;
+      settings.mic = IS_MOBILE ? 16.0 : 12.0;
+      settings.makeup = IS_MOBILE ? 3.5 : 3.0;
+      settings.bass = 8;
+      settings.clarity = 9.5;
+      settings.out = 3.8;
+      settings.studioAir = true;
+      settings.deEsser = true;
       saveSettings();
       applyAudioSettings();
       updatePanel();
@@ -1277,9 +1293,9 @@ const String _script = r'''
         updatePanel();
       });
     }
-    bindSlider('vc-mic', 'mic', 0.5, 16);
-    bindSlider('vc-makeup', 'makeup', 1, 3.5);
-    bindSlider('vc-bass', 'bass', -6, 14);
+    bindSlider('vc-mic', 'mic', 0.5, 20);
+    bindSlider('vc-makeup', 'makeup', 1, 4);
+    bindSlider('vc-bass', 'bass', -6, 16);
     bindSlider('vc-clarity', 'clarity', 0, 12);
     bindSlider('vc-gate', 'gateDb', -65, -22);
     bindSlider('vc-out', 'out', 1, 5);
@@ -1328,7 +1344,7 @@ const String _script = r'''
     if (tArrow) tArrow.textContent = settings.tuningOpen ? '▲' : '▼';
 
     var countEl = document.getElementById('vc-active-count');
-    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 12 ACTIVE ]';
+    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 16 ACTIVE ]';
 
     var engEl = document.getElementById('vc-engine-status');
     if (engEl) {
