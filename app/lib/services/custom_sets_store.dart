@@ -94,7 +94,12 @@ class CustomSet {
       return v is bool ? v : fallback;
     }
 
-    final rawName = (json['name']?.toString() ?? '').trim();
+    final rawName = (json['name']?.toString() ?? '')
+        .replaceAll(RegExp(r'''[<>"'`]'''), '')
+        .trim();
+    final rawAuthor = (json['author']?.toString() ?? 'You')
+        .replaceAll(RegExp(r'''[<>"'`]'''), '')
+        .trim();
     final idStr = (json['id']?.toString() ?? '').trim();
     final isSpec = json['special'] == true ||
         json['isSpecial'] == true ||
@@ -106,9 +111,9 @@ class CustomSet {
               ? idStr
               : DateTime.now().microsecondsSinceEpoch.toString()),
       name: rawName.isEmpty ? 'CUSTOM SET' : rawName,
-      author: (json['author']?.toString() ?? 'You').trim(),
-      mic: numOr('mic', 8.0, 0.5, 20.0),
-      makeup: numOr('makeup', 2.4, 1.0, 4.0),
+      author: rawAuthor.isEmpty ? 'You' : rawAuthor,
+      mic: numOr('mic', 8.0, 0.5, 24.0),
+      makeup: numOr('makeup', 2.4, 1.0, 4.5),
       bass: numOr('bass', 6.0, -6.0, 16.0),
       clarity: numOr('clarity', 8.0, 0.0, 12.0),
       gateDb: numOr('gateDb', -50.0, -65.0, -22.0),
@@ -248,7 +253,8 @@ class CustomSetsStore {
 
   Future<CustomSet?> downloadFromUrl(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
-    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+    // Enforce HTTPS only to prevent MITM tampering with downloaded sets.
+    if (uri == null || uri.scheme.toLowerCase() != 'https') {
       return null;
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);

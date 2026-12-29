@@ -120,16 +120,23 @@ class _DiscordWebViewState extends State<DiscordWebView> {
     }
   }
 
-  bool _isAllowedWebHost(String host) {
+  bool _isDiscordOrigin(String host) {
     final h = host.toLowerCase();
     return h == 'discord.com' ||
         h.endsWith('.discord.com') ||
         h == 'discordapp.com' ||
-        h.endsWith('.discordapp.com') ||
+        h.endsWith('.discordapp.com');
+  }
+
+  bool _isAllowedWebHost(String host) {
+    final h = host.toLowerCase();
+    return _isDiscordOrigin(h) ||
         h == 'discord.gg' ||
         h == 'hcaptcha.com' ||
         h.endsWith('.hcaptcha.com') ||
-        h == 'challenges.cloudflare.com';
+        h == 'challenges.cloudflare.com' ||
+        h == 'accounts.google.com' ||
+        h == 'appleid.apple.com';
   }
 
   @override
@@ -180,6 +187,8 @@ class _DiscordWebViewState extends State<DiscordWebView> {
               controller.addJavaScriptHandler(
                 handlerName: 'VecnaLogout',
                 callback: (args) async {
+                  final url = await controller.getUrl();
+                  if (url != null && !_isDiscordOrigin(url.host)) return null;
                   await _localLogout();
                   return null;
                 },
@@ -187,6 +196,8 @@ class _DiscordWebViewState extends State<DiscordWebView> {
               controller.addJavaScriptHandler(
                 handlerName: 'VecnaSessionToken',
                 callback: (args) async {
+                  final url = await controller.getUrl();
+                  if (url == null || !_isDiscordOrigin(url.host)) return null;
                   if (args.isNotEmpty) {
                     widget.onSessionToken?.call(args.first.toString());
                   }

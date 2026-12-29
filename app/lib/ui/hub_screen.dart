@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/custom_sets_store.dart';
+import '../services/security_lock.dart';
 import '../theme.dart';
 import 'upgrade_sets_screen.dart';
 import 'use_another_set_screen.dart';
@@ -16,19 +17,25 @@ class VecnaHubScreen extends StatefulWidget {
     super.key,
     this.token,
     required this.store,
+    required this.lockStore,
+    required this.hasPin,
     required this.customSetsCount,
     required this.onGoToDiscord,
     required this.onOptionalTokenLogin,
     required this.onSetsChanged,
+    required this.onPinChanged,
     required this.onLogout,
   });
 
   final String? token;
   final CustomSetsStore store;
+  final SecurityLockStore lockStore;
+  final bool hasPin;
   final int customSetsCount;
   final VoidCallback onGoToDiscord;
   final VoidCallback onOptionalTokenLogin;
   final Future<void> Function() onSetsChanged;
+  final Future<void> Function() onPinChanged;
   final Future<void> Function() onLogout;
 
   @override
@@ -57,6 +64,85 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
     await widget.onSetsChanged();
   }
 
+  Future<void> _configureSecurityPin() async {
+    final ctrl = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: vecnaSurface,
+        title: Text(widget.hasPin ? 'Manage Security PIN' : 'Set Security PIN'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Protect your saved Discord accounts and custom sets with a 4-8 digit PIN.',
+              style: TextStyle(color: vecnaMuted, fontSize: 12.5),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              decoration: const InputDecoration(
+                labelText: 'New PIN (4-8 digits)',
+                counterText: '',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (widget.hasPin)
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('remove'),
+              child: const Text('Remove PIN', style: TextStyle(color: vecnaRed)),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            style: FilledButton.styleFrom(
+              backgroundColor: vecnaBrandBlue,
+              minimumSize: const Size(80, 40),
+            ),
+            child: const Text('Save PIN'),
+          ),
+        ],
+      ),
+    );
+    final pinVal = ctrl.text.trim();
+    ctrl.dispose();
+
+    if (action == 'remove') {
+      await widget.lockStore.clearPin();
+      await widget.onPinChanged();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Security PIN removed.')),
+        );
+      }
+    } else if (action == 'save') {
+      if (pinVal.length < 4) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('PIN must be at least 4 digits.')),
+          );
+        }
+        return;
+      }
+      await widget.lockStore.setPin(pinVal);
+      await widget.onPinChanged();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Security PIN enabled!')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final loggedIn = widget.token != null && widget.token!.isNotEmpty;
@@ -66,6 +152,14 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
         backgroundColor: vecnaBg,
         surfaceTintColor: Colors.transparent,
         actions: [
+          IconButton(
+            tooltip: widget.hasPin ? 'Security PIN Active' : 'Set Security PIN',
+            onPressed: _configureSecurityPin,
+            icon: Icon(
+              widget.hasPin ? Icons.verified_user_rounded : Icons.shield_outlined,
+              color: widget.hasPin ? vecnaGreen : vecnaMuted,
+            ),
+          ),
           if (loggedIn)
             TextButton.icon(
               onPressed: widget.onLogout,

@@ -6,6 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'services/custom_sets_store.dart';
 import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
+import 'services/security_lock.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
 import 'ui/discord_auth_screen.dart';
@@ -13,6 +14,7 @@ import 'ui/discord_shell.dart';
 import 'ui/hub_screen.dart';
 import 'ui/intro_screen.dart';
 import 'ui/phone/phone_shell.dart';
+import 'ui/pin_lock_screen.dart';
 import 'ui/token_gate.dart';
 
 class VecnaCordApp extends StatefulWidget {
@@ -25,11 +27,14 @@ class VecnaCordApp extends StatefulWidget {
 class _VecnaCordAppState extends State<VecnaCordApp> {
   final TokenStore _store = TokenStore();
   final CustomSetsStore _setsStore = CustomSetsStore();
+  final SecurityLockStore _lockStore = SecurityLockStore();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   String? _token;
   List<CustomSet> _customSets = <CustomSet>[];
   bool _booting = true;
+  bool _hasPin = false;
+  bool _unlocked = true;
   bool _introDone = false;
   bool _enteredDiscord = false;
   bool _loggingOut = false;
@@ -75,12 +80,24 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     }
 
     final sets = await _setsStore.readAll();
+    final hasPin = await _lockStore.hasPin();
 
     if (!mounted) return;
     setState(() {
       _token = token;
       _customSets = sets;
+      _hasPin = hasPin;
+      _unlocked = !hasPin;
       _booting = false;
+    });
+  }
+
+  Future<void> _reloadPinState() async {
+    final hasPin = await _lockStore.hasPin();
+    if (!mounted) return;
+    setState(() {
+      _hasPin = hasPin;
+      if (!hasPin) _unlocked = true;
     });
   }
 
@@ -185,16 +202,25 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
             )
           : _booting
               ? const _BootScreen()
-              : !_enteredDiscord
-                  ? VecnaHubScreen(
-                      token: _token,
-                      store: _setsStore,
-                      customSetsCount: _customSets.length,
-                      onGoToDiscord: _onGoToDiscord,
-                      onOptionalTokenLogin: _openOptionalTokenGate,
-                      onSetsChanged: _reloadCustomSets,
-                      onLogout: _logout,
+              : (_hasPin && !_unlocked)
+                  ? PinLockScreen(
+                      lockStore: _lockStore,
+                      onUnlocked: () => setState(() => _unlocked = true),
+                      onWipeSession: _logout,
                     )
+                  : !_enteredDiscord
+                      ? VecnaHubScreen(
+                          token: _token,
+                          store: _setsStore,
+                          lockStore: _lockStore,
+                          hasPin: _hasPin,
+                          customSetsCount: _customSets.length,
+                          onGoToDiscord: _onGoToDiscord,
+                          onOptionalTokenLogin: _openOptionalTokenGate,
+                          onSetsChanged: _reloadCustomSets,
+                          onPinChanged: _reloadPinState,
+                          onLogout: _logout,
+                        )
                   : Platform.isAndroid
                       ? PhoneShell(
                           token: _token ?? '',

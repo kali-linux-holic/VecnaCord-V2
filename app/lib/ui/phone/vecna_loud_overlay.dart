@@ -38,10 +38,10 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
   bool _tuningOpen = false;
 
   // 16 modules + sliders (mobile-boosted defaults)
-  double _mic = 8.0;
-  double _makeup = 2.4;
+  double _mic = 10.0;
+  double _makeup = 2.8;
   double _bass = 6.0;
-  double _clarity = 8.0;
+  double _clarity = 9.0;
   double _gateDb = -50.0;
   double _out = 2.5;
 
@@ -75,8 +75,8 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
       sub: 'high-output studio voice chain',
       items: [
         (key: 'vecnaOg', name: 'VECNA OG', tag: '[DSP PRESET]', desc: 'loud + broadcast compression'),
-        (key: 'godmode', name: 'GODMODE 2000%', tag: '[MAX MAXIMIZER]', desc: '2000% preamp + 4x soft-clip drive'),
-        (key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[3-BAND CRYSTAL]', desc: '115Hz cut, -4.5dB mud, +5.2kHz bite'),
+        (key: 'godmode', name: 'GODMODE 2400%', tag: '[MAX MAXIMIZER]', desc: '2400% preamp + 4x soft-clip drive'),
+        (key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[3-BAND CRYSTAL]', desc: '120Hz cut, -4.5dB mud, +5.2kHz bite'),
         (key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words'),
         (key: 'deEsser', name: 'DE-ESSER', tag: '[HARSH GUARD]', desc: 'tames sharp S/T hiss at max gain'),
         (key: 'studioAir', name: 'STUDIO AIR', tag: '[9.5KHZ CRISP]', desc: 'adds clean condenser sparkle'),
@@ -127,8 +127,8 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
       if (map is! Map) return;
       if (!mounted) return;
       setState(() {
-        if (map['mic'] is num) _mic = (map['mic'] as num).toDouble().clamp(0.5, 20.0);
-        if (map['makeup'] is num) _makeup = (map['makeup'] as num).toDouble().clamp(1.0, 4.0);
+        if (map['mic'] is num) _mic = (map['mic'] as num).toDouble().clamp(0.5, 24.0);
+        if (map['makeup'] is num) _makeup = (map['makeup'] as num).toDouble().clamp(1.0, 4.5);
         if (map['bass'] is num) _bass = (map['bass'] as num).toDouble().clamp(-6.0, 16.0);
         if (map['clarity'] is num) _clarity = (map['clarity'] as num).toDouble().clamp(0.0, 12.0);
         if (map['gateDb'] is num) _gateDb = (map['gateDb'] as num).toDouble().clamp(-65.0, -22.0);
@@ -169,11 +169,11 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
       _modules['limiter'] = true;
       _modules['remoteBoost'] = true;
       _modules['talky'] = false;
-      _mic = 16.0;
-      _makeup = 3.5;
+      _mic = 18.0;
+      _makeup = 3.8;
       _bass = 8.0;
-      _clarity = 9.5;
-      _out = 3.8;
+      _clarity = 10.0;
+      _out = 4.0;
     });
     _saveSettings();
   }
@@ -418,8 +418,8 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                               ),
                               child: Column(
                                 children: [
-                                  _sliderRow('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 20.0, (v) => setState(() => _mic = v)),
-                                  _sliderRow('RMS MAXIMIZER DRIVE', '${(_makeup * 100).round()}%', _makeup, 1.0, 4.0, (v) => setState(() => _makeup = v)),
+                                  _sliderRow('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 24.0, (v) => setState(() => _mic = v)),
+                                  _sliderRow('RMS MAXIMIZER DRIVE', '${(_makeup * 100).round()}%', _makeup, 1.0, 4.5, (v) => setState(() => _makeup = v)),
                                   _sliderRow('BASS PUNCH', '${_bass >= 0 ? '+' : ''}${_bass.round()} dB', _bass, -6.0, 16.0, (v) => setState(() => _bass = v)),
                                   _sliderRow('VOCAL CLARITY', '+${_clarity.toStringAsFixed(1)} dB', _clarity, 0.0, 12.0, (v) => setState(() => _clarity = v)),
                                   _sliderRow('NOISE GATE', '${_gateDb.round()} dB', _gateDb, -65.0, -22.0, (v) => setState(() => _gateDb = v)),
@@ -698,7 +698,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                 } else if (key == 'godmode' && val) {
                   _modules['talky'] = false;
                   _modules['limiter'] = true;
-                  if (_mic < 10.0) _mic = 12.0;
+                  if (_mic < 12.0) _mic = 14.0;
                 }
               });
               _saveSettings();

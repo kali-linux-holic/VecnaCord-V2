@@ -457,10 +457,10 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
   late final TextEditingController _name = TextEditingController(
     text: widget.existing?.name ?? 'MY ULTRA SET',
   );
-  late double _mic = widget.existing?.mic ?? 10.0;
-  late double _makeup = widget.existing?.makeup ?? 2.6;
+  late double _mic = widget.existing?.mic ?? 12.0;
+  late double _makeup = widget.existing?.makeup ?? 2.8;
   late double _bass = widget.existing?.bass ?? 7.0;
-  late double _clarity = widget.existing?.clarity ?? 8.5;
+  late double _clarity = widget.existing?.clarity ?? 9.0;
   late double _gateDb = widget.existing?.gateDb ?? -50.0;
   late double _out = widget.existing?.out ?? 2.8;
 
@@ -547,14 +547,14 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
             controller: _name,
             decoration: const InputDecoration(
               labelText: 'Set Name',
-              hintText: 'e.g. BRUTAL CLEAR 2000%',
+              hintText: 'e.g. BRUTAL CLEAR 2400%',
             ),
           ),
           const SizedBox(height: 16),
-          _slider('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 20.0,
+          _slider('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 24.0,
               (v) => setState(() => _mic = v)),
           _slider('RMS MAXIMIZER DRIVE', '${(_makeup * 100).round()}%', _makeup,
-              1.0, 4.0, (v) => setState(() => _makeup = v)),
+              1.0, 4.5, (v) => setState(() => _makeup = v)),
           _slider('BASS PUNCH', '${_bass >= 0 ? '+' : ''}${_bass.round()} dB',
               _bass, -6.0, 16.0, (v) => setState(() => _bass = v)),
           _slider('VOCAL CLARITY', '+${_clarity.toStringAsFixed(1)} dB',
@@ -575,7 +575,7 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
           ),
           const SizedBox(height: 8),
           _toggle('VECNA OG', _vecnaOg, (v) => setState(() => _vecnaOg = v)),
-          _toggle('GODMODE 2000%', _godmode, (v) => setState(() => _godmode = v)),
+          _toggle('GODMODE 2400%', _godmode, (v) => setState(() => _godmode = v)),
           _toggle('VOICE CLARITY EQ', _clarityEq,
               (v) => setState(() => _clarityEq = v)),
           _toggle('NOISE GATE', _noiseGate, (v) => setState(() => _noiseGate = v)),
