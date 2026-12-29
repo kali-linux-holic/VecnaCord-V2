@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show InAppBrowser, WebUri;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 const String kCurrentVersion = '2.0.3';

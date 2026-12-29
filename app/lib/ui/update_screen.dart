@@ -172,7 +172,7 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
                       onPressed: _downloading ? null : widget.onRecheck,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: vecnaText,
-                        side: const BorderSide(color: vecnaBorder),
+                        side: const BorderSide(color: vecnaSurfaceHigh),
                         minimumSize: const Size.fromHeight(46),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
