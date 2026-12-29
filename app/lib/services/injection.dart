@@ -365,10 +365,10 @@ const String _script = r'''
   var DEFAULTS = {
     mic: IS_MOBILE ? 10.0 : 7.5, // 0.5 .. 24.0 (50% .. 2400%)
     makeup: IS_MOBILE ? 2.8 : 2.2, // 1.0 .. 4.5 post-comp RMS drive
-    bass: 6,             // -6 .. 16 dB
-    clarity: 9.0,        // 0 .. 12 dB vocal presence
+    bass: 4,             // -6 .. 16 dB (smooth body)
+    clarity: 7.5,        // 0 .. 12 dB vocal presence
     out: 2.5,            // 1.0 .. 5.0 (100% .. 500% incoming VC)
-    gateDb: -50,         // -65 .. -22 dB
+    gateDb: -46,         // -65 .. -22 dB (smooth noise reduction)
     // 16 toggleable modules
     vecnaOg: true,
     godmode: true,
@@ -579,26 +579,26 @@ const String _script = r'''
       audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 2.0 : 1.0, now, 0.02);
     }
     if (audio.hp) {
-      var hpFreq = settings.radioFx ? 420 : (settings.megaphone ? 340 : (clarityOn ? 120 : 65));
+      var hpFreq = settings.radioFx ? 420 : (settings.megaphone ? 340 : (clarityOn ? 100 : 70));
       audio.hp.frequency.setTargetAtTime(hpFreq, now, 0.02);
     }
     if (audio.radioLp) {
-      audio.radioLp.frequency.setTargetAtTime(settings.radioFx ? 3100 : (settings.robotFx ? 4500 : 19500), now, 0.02);
+      audio.radioLp.frequency.setTargetAtTime(settings.radioFx ? 3100 : (settings.robotFx ? 4500 : 18000), now, 0.02);
     }
     if (audio.mud) {
-      audio.mud.gain.setTargetAtTime(settings.megaphone ? 5.0 : (clarityOn ? -4.5 : 0), now, 0.02);
-      audio.mud.frequency.setTargetAtTime(settings.megaphone ? 1400 : 280, now, 0.02);
+      audio.mud.gain.setTargetAtTime(settings.megaphone ? 5.0 : (clarityOn ? -3.5 : 0), now, 0.02);
+      audio.mud.frequency.setTargetAtTime(settings.megaphone ? 1400 : 250, now, 0.02);
     }
     if (audio.presence) {
-      audio.presence.gain.setTargetAtTime(clarityBoost, now, 0.02);
+      audio.presence.gain.setTargetAtTime(clarityBoost * 0.85, now, 0.02);
     }
     if (audio.bite) {
-      var biteGain = clarityOn ? Math.min(5.5, clarityBoost * 0.55) : 0;
-      if (settings.deEsser) biteGain = Math.min(biteGain, 2.5);
+      var biteGain = clarityOn ? Math.min(3.5, clarityBoost * 0.4) : 0;
+      if (settings.deEsser) biteGain = Math.min(biteGain, 2.2);
       audio.bite.gain.setTargetAtTime(biteGain, now, 0.02);
     }
     if (audio.deEss) {
-      audio.deEss.gain.setTargetAtTime(settings.deEsser ? -2.5 : 0, now, 0.02);
+      audio.deEss.gain.setTargetAtTime(settings.deEsser ? -3.5 : 0, now, 0.02);
     }
     if (audio.air) {
       var airGain = settings.studioAir ? Math.max(3.5, clarityBoost * 0.45) : (clarityOn ? Math.min(4.0, clarityBoost * 0.35) : 0);
@@ -620,22 +620,22 @@ const String _script = r'''
       audio.mediaGain.gain.setTargetAtTime(clamp(settings.mediaVol, 0, 3.0), now, 0.02);
     }
     if (audio.shaper) {
-      // Pure clean soft-saturation (never harsh square-wave crackle)
-      var drive = settings.godmode ? 1.6 : (settings.vecnaOg ? 1.1 : 0);
+      // Equalizer APO smooth analog warmth (zero harsh fuzz/crackle)
+      var drive = settings.godmode ? 0.85 : (settings.vecnaOg ? 0.55 : 0);
       audio.shaper.curve = makeSaturationCurve(drive);
     }
     if (audio.comp) {
       audio.comp.threshold.setTargetAtTime(
-        settings.godmode ? -26 : (compOn ? -22 : 0),
+        settings.godmode ? -22 : (compOn ? -19 : 0),
         now,
         0.02
       );
       audio.comp.ratio.setTargetAtTime(
-        settings.godmode ? 10 : (compOn ? 7 : 1),
+        settings.godmode ? 6 : (compOn ? 4.5 : 1),
         now,
         0.02
       );
-      audio.comp.knee.setTargetAtTime(compOn ? 10 : 0, now, 0.02);
+      audio.comp.knee.setTargetAtTime(compOn ? 14 : 0, now, 0.02);
     }
     if (audio.makeupGain) {
       audio.makeupGain.gain.setTargetAtTime(makeupVal, now, 0.02);
@@ -699,47 +699,47 @@ const String _script = r'''
 
     var hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 120;
-    hp.Q.value = 1.0;
+    hp.frequency.value = 100;
+    hp.Q.value = 0.707;
 
     var radioLp = ctx.createBiquadFilter();
     radioLp.type = 'lowpass';
-    radioLp.frequency.value = 19500;
-    radioLp.Q.value = 0.8;
+    radioLp.frequency.value = 18000;
+    radioLp.Q.value = 0.707;
 
     var mud = ctx.createBiquadFilter();
     mud.type = 'peaking';
-    mud.frequency.value = 280;
-    mud.Q.value = 1.3;
-    mud.gain.value = -4.5;
+    mud.frequency.value = 250;
+    mud.Q.value = 1.1;
+    mud.gain.value = -3.5;
 
     var presence = ctx.createBiquadFilter();
     presence.type = 'peaking';
-    presence.frequency.value = 2900;
-    presence.Q.value = 1.0;
-    presence.gain.value = 7.0;
+    presence.frequency.value = 2600;
+    presence.Q.value = 0.9;
+    presence.gain.value = 6.0;
 
     var bite = ctx.createBiquadFilter();
     bite.type = 'peaking';
-    bite.frequency.value = 5200;
-    bite.Q.value = 1.2;
-    bite.gain.value = 4.0;
+    bite.frequency.value = 4800;
+    bite.Q.value = 1.0;
+    bite.gain.value = 2.5;
 
     var deEss = ctx.createBiquadFilter();
     deEss.type = 'peaking';
-    deEss.frequency.value = 6800;
-    deEss.Q.value = 2.0;
-    deEss.gain.value = settings.deEsser ? -2.5 : 0;
+    deEss.frequency.value = 6600;
+    deEss.Q.value = 1.8;
+    deEss.gain.value = settings.deEsser ? -3.5 : 0;
 
     var air = ctx.createBiquadFilter();
     air.type = 'highshelf';
-    air.frequency.value = 9500;
-    air.gain.value = 3.0;
+    air.frequency.value = 10000;
+    air.gain.value = 2.0;
 
     var bass = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
-    bass.frequency.value = 150;
-    bass.gain.value = 5;
+    bass.frequency.value = 160;
+    bass.gain.value = 3.5;
 
     var pitchTilt = ctx.createBiquadFilter();
     pitchTilt.type = 'peaking';
@@ -990,10 +990,11 @@ const String _script = r'''
       var thresh = clamp(settings.gateDb, -65, -22);
       var nowMs = Date.now();
       if (db >= thresh) {
-        audio.gateHoldUntil = nowMs + 260;
+        audio.gateHoldUntil = nowMs + 320;
       }
-      var target = nowMs <= audio.gateHoldUntil ? 1.0 : 0.05;
-      audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.025);
+      var isOpen = nowMs <= audio.gateHoldUntil;
+      var target = isOpen ? 1.0 : 0.03;
+      audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, isOpen ? 0.008 : 0.08);
     }
 
     var tSec = Date.now() / 1000;

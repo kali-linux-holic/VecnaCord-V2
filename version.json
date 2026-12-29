@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.0.4",
-  "latestBuild": 7,
-  "minRequiredBuild": 7,
+  "latestVersion": "2.0.5",
+  "latestBuild": 8,
+  "minRequiredBuild": 8,
   "forceUpdate": true,
-  "notes": "Fixed 20x echo loop, pure-loud clear DSP, minimal OP 1v1/Loud Test UI, visible looping BG video, and VC MP3/video player.",
+  "notes": "Equalizer APO-style smooth & loud parametric EQ, background noise reduction, and zero-echo DSP.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }

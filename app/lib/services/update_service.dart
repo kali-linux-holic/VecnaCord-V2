@@ -5,8 +5,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
     show InAppBrowser, WebUri;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const String kCurrentVersion = '2.0.4';
-const int kCurrentBuildNumber = 7;
+const String kCurrentVersion = '2.0.5';
+const int kCurrentBuildNumber = 8;
 
 const String kVersionManifestUrl =
     'https://raw.githubusercontent.com/kali-linux-holic/VecnaCord-V2/main/version.json';
