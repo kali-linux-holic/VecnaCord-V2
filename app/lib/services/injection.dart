@@ -401,7 +401,7 @@ const String _script = r'''
     pcCrusher: false,
     // Background Video & Media-to-VC & Low-End Mode
     bgVideoOn: false,
-    bgVideoDim: 0.78,
+    bgVideoDim: 0.45,
     lowEndMode: (navigator.hardwareConcurrency || 4) <= 4,
     mediaVol: 1.0,
     mediaSolo: false,
@@ -449,6 +449,11 @@ const String _script = r'''
   }
 
   var settings = loadSettings();
+  // Always start with live mic monitor & feedback FX off to prevent 20x echo loops.
+  settings.monitor = false;
+  settings.reverb = false;
+  settings.echoFx = false;
+  settings.robotFx = false;
 
   var audio = {
     ctx: null,
@@ -615,37 +620,37 @@ const String _script = r'''
       audio.mediaGain.gain.setTargetAtTime(clamp(settings.mediaVol, 0, 3.0), now, 0.02);
     }
     if (audio.shaper) {
-      var drive = settings.drownMode || settings.pcCrusher ? 10.5 : (settings.godmode ? 7.5 : (settings.vecnaOg ? 2.4 : 0));
-      if (settings.robotFx) drive = Math.max(drive, 6.0);
+      // Pure clean soft-saturation (never harsh square-wave crackle)
+      var drive = settings.godmode ? 1.6 : (settings.vecnaOg ? 1.1 : 0);
       audio.shaper.curve = makeSaturationCurve(drive);
     }
     if (audio.comp) {
       audio.comp.threshold.setTargetAtTime(
-        settings.godmode ? -36 : (compOn ? -26 : 0),
+        settings.godmode ? -26 : (compOn ? -22 : 0),
         now,
         0.02
       );
       audio.comp.ratio.setTargetAtTime(
-        settings.godmode ? 14 : (compOn ? 8 : 1),
+        settings.godmode ? 10 : (compOn ? 7 : 1),
         now,
         0.02
       );
-      audio.comp.knee.setTargetAtTime(compOn ? 12 : 0, now, 0.02);
+      audio.comp.knee.setTargetAtTime(compOn ? 10 : 0, now, 0.02);
     }
     if (audio.makeupGain) {
       audio.makeupGain.gain.setTargetAtTime(makeupVal, now, 0.02);
     }
     if (audio.reverbWet && audio.reverbFb) {
-      audio.reverbWet.gain.setTargetAtTime(settings.reverb ? 0.38 : 0.0, now, 0.02);
-      audio.reverbFb.gain.setTargetAtTime(settings.reverb ? 0.42 : 0.0, now, 0.02);
+      audio.reverbWet.gain.setTargetAtTime(settings.reverb ? 0.22 : 0.0, now, 0.02);
+      audio.reverbFb.gain.setTargetAtTime(settings.reverb ? 0.15 : 0.0, now, 0.02);
     }
     if (audio.echoWet && audio.echoFb) {
-      var echoOn = !!settings.echoFx || !!settings.robotFx;
+      var echoOn = !!settings.echoFx;
       if (audio.echoDelay) {
-        audio.echoDelay.delayTime.setTargetAtTime(settings.robotFx ? 0.014 : 0.22, now, 0.02);
+        audio.echoDelay.delayTime.setTargetAtTime(0.18, now, 0.02);
       }
-      audio.echoWet.gain.setTargetAtTime(echoOn ? (settings.robotFx ? 0.65 : 0.42) : 0.0, now, 0.02);
-      audio.echoFb.gain.setTargetAtTime(echoOn ? (settings.robotFx ? 0.72 : 0.38) : 0.0, now, 0.02);
+      audio.echoWet.gain.setTargetAtTime(echoOn ? 0.22 : 0.0, now, 0.02);
+      audio.echoFb.gain.setTargetAtTime(echoOn ? 0.12 : 0.0, now, 0.02);
     }
     if (audio.panner && !settings.autoPan && !settings.orbital8d) {
       audio.panner.pan.setTargetAtTime(clamp(settings.pan, -1.0, 1.0), now, 0.02);
@@ -670,8 +675,8 @@ const String _script = r'''
       audio.gateGain.gain.setTargetAtTime(1.0, now, 0.03);
     }
     if (audio.monitorGain) {
-      var monitorOn = !!settings.monitor || !!window.__vecnaPreviewActive;
-      audio.monitorGain.gain.setTargetAtTime(monitorOn ? 0.6 : 0, now, 0.04);
+      var monitorOn = !!window.__vecnaPreviewActive;
+      audio.monitorGain.gain.setTargetAtTime(monitorOn ? 0.55 : 0, now, 0.04);
     }
 
     updateRemoteGains();
@@ -823,7 +828,7 @@ const String _script = r'''
     dest.channelCount = 2;
 
     var monitorGain = ctx.createGain();
-    monitorGain.gain.value = (settings.monitor || window.__vecnaPreviewActive) ? 0.6 : 0;
+    monitorGain.gain.value = window.__vecnaPreviewActive ? 0.55 : 0;
 
     src.connect(mobilePre);
     mobilePre.connect(preAnalyser);
@@ -867,16 +872,17 @@ const String _script = r'''
     limiter.connect(monitorGain);
     monitorGain.connect(ctx.destination);
 
-    // Media-to-VC & Soundboard buses
+    // Media-to-VC bus: routes to VC (limiter -> dest) AND local speakers (ctx.destination)
+    // without echoing your mic!
     var mediaGain = ctx.createGain();
     mediaGain.gain.value = clamp(settings.mediaVol, 0, 3.0);
     mediaGain.connect(limiter);
-    mediaGain.connect(monitorGain);
+    mediaGain.connect(ctx.destination);
 
     var sfxGain = ctx.createGain();
-    sfxGain.gain.value = 0.95;
+    sfxGain.gain.value = 0.9;
     sfxGain.connect(limiter);
-    sfxGain.connect(monitorGain);
+    sfxGain.connect(ctx.destination);
 
     var mediaEl = ensureVcMediaElement();
     if (mediaEl) {
@@ -885,6 +891,7 @@ const String _script = r'''
           mediaEl.__vecnaMediaSrc = ctx.createMediaElementSource(mediaEl);
           mediaEl.__vecnaMediaCtx = ctx;
         }
+        try { mediaEl.__vecnaMediaSrc.disconnect(); } catch (eDis) {}
         mediaEl.__vecnaMediaSrc.connect(mediaGain);
       } catch (e) {}
     }
@@ -1025,8 +1032,10 @@ const String _script = r'''
 
   function hookRemoteAudio(el, out) {
     if (!el || el.__vecnaAudioHooked) return;
+    if (el.id === 'vecna-vc-media' || el.id === 'vecna-bg-video' || el.muted) return;
     var stream = null;
     try { stream = el.srcObject; } catch (e) {}
+    if (audio.dest && audio.dest.stream && stream && stream.id === audio.dest.stream.id) return;
     var isVoiceStream = false;
     try {
       isVoiceStream = !!(stream && (stream instanceof MediaStream ||
@@ -1231,38 +1240,17 @@ const String _script = r'''
   // ---------------------------------------------------------------------
   var MODULES = [
     {
-      section: '✦ 121 / LOUD & CLARITY',
-      sub: 'high-output studio voice chain',
+      section: '✦ 1V1 / PURE LOUD & CLARITY',
+      sub: 'minimal OP studio voice chain (zero echo)',
       items: [
-        { key: 'vecnaOg', name: 'VECNA OG', tag: '[DSP PRESET]', desc: 'loud + broadcast compression' },
-        { key: 'godmode', name: 'GODMODE 2400%', tag: '[MAX MAXIMIZER]', desc: '2400% preamp + 4x soft-clip drive' },
-        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[3-BAND CRYSTAL]', desc: '120Hz cut, -4.5dB mud, +5.2kHz bite' },
+        { key: 'vecnaOg', name: 'VECNA OG', tag: '[PURE LOUD]', desc: 'clean broadcast compression + punch' },
+        { key: 'godmode', name: 'GODMODE 2400%', tag: '[MAX PURE]', desc: '2400% clean preamp + RMS maximizer' },
+        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[CRYSTAL]', desc: '120Hz cut, -4.5dB mud, +5.2kHz bite' },
         { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' },
         { key: 'deEsser', name: 'DE-ESSER', tag: '[HARSH GUARD]', desc: 'tames sharp S/T hiss at max gain' },
-        { key: 'studioAir', name: 'STUDIO AIR', tag: '[9.5KHZ CRISP]', desc: 'adds clean condenser sparkle' }
-      ]
-    },
-    {
-      section: '✦ SPATIAL / VOICE FX',
-      sub: 'wider · pitchproof · quickhaas · bass',
-      items: [
-        { key: 'wider', name: 'WIDER', tag: '[STEREO FX]', desc: 'stereo width expansion' },
-        { key: 'pitchProof', name: 'PITCHPROOF', tag: '[TONE SHAPER]', desc: 'thickens thin mic mid-range' },
-        { key: 'quickHaas', name: 'QUICK HAAS', tag: '[3D HAAS]', desc: '18ms stereo presence layer' },
-        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'deep heavy voice punch' },
-        { key: 'subBass', name: 'SUB-BASS 808', tag: '[+5DB SUB]', desc: 'extra heavy chest bass boost' },
-        { key: 'reverb', name: 'REVERB ARENA', tag: '[STUDIO ROOM]', desc: 'clean arena depth without mud' },
-        { key: 'megaphone', name: 'MEGAPHONE', tag: '[MID CUT]', desc: 'aggressive midrange shout' }
-      ]
-    },
-    {
-      section: '✦ TALK SET & SAFETY',
-      sub: 'clean vocal talk preset & remote boost',
-      items: [
-        { key: 'talky', name: 'TALKY', tag: '[CLEAN TALK]', desc: 'clear natural talk preset' },
+        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[CHEST]', desc: 'deep clean vocal weight' },
         { key: 'limiter', name: 'SAFETY LIMITER', tag: '[ANTI-CLIP]', desc: 'stops crackling at max gain' },
-        { key: 'remoteBoost', name: 'VC VOICE BOOST', tag: '[REMOTE GAIN]', desc: 'boosts incoming VC up to 500%' },
-        { key: 'monitor', name: 'MIC MONITOR', tag: '[HEADPHONES]', desc: 'hear your processed mic live' }
+        { key: 'remoteBoost', name: 'VC VOICE BOOST', tag: '[REMOTE GAIN]', desc: 'boosts incoming VC up to 500%' }
       ]
     }
   ];
@@ -1777,7 +1765,7 @@ const String _script = r'''
     if (tArrow) tArrow.textContent = settings.tuningOpen ? '▲' : '▼';
 
     var countEl = document.getElementById('vc-active-count');
-    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 17 ACTIVE ]';
+    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 8 ACTIVE ]';
 
     var engEl = document.getElementById('vc-engine-status');
     if (engEl) {
@@ -2009,21 +1997,38 @@ const String _script = r'''
       if (!settings.bgVideoOn || __bgBlobUrl) return;
       var w = canvas.width = 240;
       var h = canvas.height = 160;
-      phase += 0.04;
-      var g = ctx2.createRadialGradient(
-        w * (0.5 + 0.25 * Math.sin(phase)),
-        h * (0.5 + 0.2 * Math.cos(phase * 0.8)),
-        10,
+      phase += 0.055;
+      ctx2.fillStyle = '#090414';
+      ctx2.fillRect(0, 0, w, h);
+
+      var g1 = ctx2.createRadialGradient(
+        w * (0.5 + 0.3 * Math.sin(phase)),
+        h * (0.5 + 0.25 * Math.cos(phase * 0.85)),
+        8,
         w * 0.5,
         h * 0.5,
-        w * 0.75
+        w * 0.65
       );
-      g.addColorStop(0, '#a8123b');
-      g.addColorStop(0.5, '#3b0c4f');
-      g.addColorStop(1, '#07040e');
-      ctx2.fillStyle = g;
+      g1.addColorStop(0, '#ff1e4d');
+      g1.addColorStop(0.45, '#9d174d');
+      g1.addColorStop(1, 'rgba(9,4,20,0)');
+      ctx2.fillStyle = g1;
       ctx2.fillRect(0, 0, w, h);
-    }, settings.lowEndMode ? 120 : 60);
+
+      var g2 = ctx2.createRadialGradient(
+        w * (0.5 - 0.3 * Math.cos(phase * 0.7)),
+        h * (0.5 - 0.25 * Math.sin(phase)),
+        6,
+        w * 0.5,
+        h * 0.5,
+        w * 0.55
+      );
+      g2.addColorStop(0, '#2563eb');
+      g2.addColorStop(0.5, 'rgba(99,102,241,0.45)');
+      g2.addColorStop(1, 'rgba(9,4,20,0)');
+      ctx2.fillStyle = g2;
+      ctx2.fillRect(0, 0, w, h);
+    }, settings.lowEndMode ? 110 : 50);
   }
 
   function applyBgVideoState() {
@@ -2061,9 +2066,25 @@ const String _script = r'''
       st.textContent =
         '#vecna-bg-wrap{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;display:none;background:#07040e;}' +
         '#vecna-bg-video,#vecna-bg-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;pointer-events:none;}' +
-        'html.vecna-bg-on body,html.vecna-bg-on #app-mount{background:transparent!important;}' +
-        'html.vecna-bg-on [class*="app_"],html.vecna-bg-on [class*="bg_"],html.vecna-bg-on [class*="layers_"]{background:rgba(10,7,18,var(--vecna-bg-dim,0.78))!important;}' +
-        'html.vecna-bg-on [class*="sidebar_"],html.vecna-bg-on [class*="chat_"],html.vecna-bg-on [class*="container_"],html.vecna-bg-on [class*="panels_"],html.vecna-bg-on [class*="members_"],html.vecna-bg-on [class*="scroller_"]{background-color:rgba(12,8,20,0.42)!important;}' +
+        '#vecna-bg-scrim{position:absolute;inset:0;background:rgba(6,4,12,var(--vecna-bg-dim,0.45));pointer-events:none;}' +
+        'html.vecna-bg-on,html.vecna-bg-on body,html.vecna-bg-on #app-mount{background:transparent!important;background-color:transparent!important;}' +
+        'html.vecna-bg-on #app-mount{position:relative;z-index:1;}' +
+        'html.vecna-bg-on,html.vecna-bg-on .theme-dark,html.vecna-bg-on .theme-light{' +
+          '--background-primary:transparent!important;' +
+          '--background-secondary:rgba(10,7,18,0.42)!important;' +
+          '--background-secondary-alt:rgba(10,7,18,0.48)!important;' +
+          '--background-tertiary:rgba(8,5,15,0.38)!important;' +
+          '--bg-base-primary:transparent!important;' +
+          '--bg-base-secondary:rgba(10,7,18,0.42)!important;' +
+          '--bg-base-tertiary:rgba(8,5,15,0.38)!important;' +
+          '--bg-overlay-1:transparent!important;' +
+          '--bg-overlay-2:transparent!important;' +
+          '--bg-overlay-app-frame:transparent!important;' +
+          '--chat-background-default:transparent!important;' +
+          '--home-background:transparent!important;' +
+        '}' +
+        'html.vecna-bg-on [class*="app_"],html.vecna-bg-on [class*="bg_"],html.vecna-bg-on [class*="layers_"],html.vecna-bg-on [class*="chat_"],html.vecna-bg-on [class*="chatContent_"]{background:transparent!important;background-color:transparent!important;}' +
+        'html.vecna-bg-on [class*="sidebar_"],html.vecna-bg-on [class*="panels_"],html.vecna-bg-on [class*="members_"]{background-color:rgba(10,7,18,0.36)!important;}' +
         'html.vecna-low-end *{box-shadow:none!important;backdrop-filter:none!important;}';
       (document.head || document.documentElement).appendChild(st);
     }
@@ -2072,7 +2093,8 @@ const String _script = r'''
       wrap.id = 'vecna-bg-wrap';
       wrap.innerHTML =
         '<video id="vecna-bg-video" autoplay loop muted playsinline disablePictureInPicture></video>' +
-        '<canvas id="vecna-bg-canvas"></canvas>';
+        '<canvas id="vecna-bg-canvas"></canvas>' +
+        '<div id="vecna-bg-scrim"></div>';
       var parent = document.body || document.documentElement;
       parent.insertBefore(wrap, parent.firstChild);
     }
@@ -2167,13 +2189,12 @@ const String _script = r'''
     html += '  </div>';
     html += '  <div class="vfx-tabs">';
     html += '    <button class="vfx-tab" data-vfx-tab="loud">LOUD</button>';
-    html += '    <button class="vfx-tab" data-vfx-tab="pans">PANS</button>';
-    html += '    <button class="vfx-tab" data-vfx-tab="fx">FX</button>';
-    html += '    <button class="vfx-tab" data-vfx-tab="tools">TOOLS</button>';
+    html += '    <button class="vfx-tab" data-vfx-tab="1v1">1V1 / TEST</button>';
+    html += '    <button class="vfx-tab" data-vfx-tab="media">MEDIA &amp; BG</button>';
     html += '  </div>';
     html += '  <div class="vfx-body">';
 
-    // TAB 1: LOUD (Screenshot 2 layout)
+    // TAB 1: LOUD (Minimal OP Pure Loud)
     html += '    <div data-vfx-pane="loud">';
     html += '      <div class="vfx-card">';
     html += '        <div class="vfx-meter-row"><span>PRE rms</span><span id="vfx-pre-txt">0% (-99.0 dBFS)</span></div>';
@@ -2182,72 +2203,44 @@ const String _script = r'''
     html += '        <div class="vfx-meter-bg"><div class="vfx-meter-fill" id="vfx-post-bar"></div></div>';
     html += '        <div class="vfx-meter-row"><span>OUT peak</span><span id="vfx-out-txt">0% (-60.0 dB)</span></div>';
     html += '        <div class="vfx-meter-bg"><div class="vfx-meter-fill" id="vfx-out-bar"></div></div>';
-    html += '        <div class="vfx-sec-d" id="vfx-mon-status">Monitor: OFF · 85%</div>';
+    html += '        <div class="vfx-sec-d" id="vfx-mon-status">Preview: OFF · Media Vol: 100%</div>';
     html += '      </div>';
     html += '      <div class="vfx-card" style="margin-top:8px">';
-    html += '        <div class="vfx-sec-t">JUDGE MODE</div>';
-    html += '        <div class="vfx-sec-d">Outgoing only: clean, dense, maximum loudness.</div>';
-    html += '        <div class="vfx-row"><button class="vfx-btn" id="vfx-clean-voice">CLEAN VOICE</button><button class="vfx-btn vfx-purple" id="vfx-arm-judge">ARM JUDGE MODE</button></div>';
-    html += '        <button class="vfx-btn vfx-pink" id="vfx-drown">DROWN MODE — MAX LOUD</button>';
-    html += '        <button class="vfx-btn vfx-pink" id="vfx-crusher">PC CRUSHER — DOMINATE</button>';
-    html += '        <button class="vfx-btn vfx-purple" id="vfx-open-packs">PLUGIN PACKS — VECNA SETS</button>';
-    html += '        <button class="vfx-btn" id="vfx-open-rack">PLUGIN RACK — LIVE EDIT</button>';
-    html += '      </div>';
-    html += '      <div class="vfx-card" style="margin-top:8px">';
-    html += '        <div class="vfx-sec-t">BATTLE PRESETS (1-TAP)</div>';
-    html += '        <div class="vfx-grid">';
-    html += '          <button class="vfx-btn" id="vfx-bp-clean">Clean</button>';
-    html += '          <button class="vfx-btn vfx-purple" id="vfx-bp-loud">Loud</button>';
-    html += '          <button class="vfx-btn vfx-pink" id="vfx-bp-nuke">Nuke 2400%</button>';
-    html += '          <button class="vfx-btn" id="vfx-bp-custom">Custom (keep)</button>';
-    html += '        </div>';
+    html += '        <div class="vfx-sec-t">PURE LOUD PRESETS (ZERO ECHO)</div>';
+    html += '        <div class="vfx-sec-d">Crystal-clear high-output voice without crackle or feedback.</div>';
+    html += '        <div class="vfx-row"><button class="vfx-btn" id="vfx-clean-voice">CLEAN TALK</button><button class="vfx-btn vfx-purple" id="vfx-arm-judge">1V1 PURE LOUD</button></div>';
+    html += '        <button class="vfx-btn vfx-pink" id="vfx-drown">1V1 MAX DOMINATE 2400%</button>';
+    html += '        <button class="vfx-btn vfx-pink" id="vfx-crusher">LOUD TEST — MAX CLARITY</button>';
+    html += '        <button class="vfx-btn vfx-purple" id="vfx-open-packs">OPEN MY SAVED SETS</button>';
+    html += '        <button class="vfx-btn" id="vfx-open-rack">FINE-TUNE GAIN / EQ</button>';
     html += '      </div>';
     html += '    </div>';
 
-    // TAB 2: PANS
-    html += '    <div data-vfx-pane="pans" style="display:none">';
+    // TAB 2: 1V1 / LOUD TEST
+    html += '    <div data-vfx-pane="1v1" style="display:none">';
     html += '      <div class="vfx-card">';
-    html += '        <div class="vfx-sec-t">STEREO PAN &amp; 8D ORBITAL</div>';
-    html += '        <div class="vfx-sl-row"><span>MANUAL PAN (L / R)</span><span id="vfx-pan-out">CENTER</span></div>';
+    html += '        <div class="vfx-sec-t">1V1 &amp; LOUD TEST CONTROLS</div>';
+    html += '        <div class="vfx-sec-d">Test your mic live or tune stereo pan &amp; clarity for 1v1s.</div>';
+    html += '        <button class="vfx-btn vfx-purple" id="vfx-test-mic">🎙 LIVE MIC PREVIEW (TEST VOICE)</button>';
+    html += '        <div class="vfx-sl-row"><span>STEREO PAN (L / R)</span><span id="vfx-pan-out">CENTER</span></div>';
     html += '        <input id="vfx-pan" type="range" min="-1" max="1" step="0.05" value="0">';
-    html += '        <div class="vfx-sl-row"><span>AUTO-PAN SPEED</span><span id="vfx-panspd-out">1.2x</span></div>';
-    html += '        <input id="vfx-panspd" type="range" min="0.2" max="4" step="0.1" value="1.2">';
     html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" id="vfx-pan-center">CENTER PAN</button>';
     html += '          <button class="vfx-btn" data-vfx-tog="autoPan">AUTO-PAN L/R</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="orbital8d">8D ORBITAL SPIN</button>';
     html += '          <button class="vfx-btn" data-vfx-tog="wider">STEREO WIDER</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="quickHaas">QUICK HAAS 18MS</button>';
-    html += '          <button class="vfx-btn" id="vfx-pan-left">HARD LEFT</button>';
-    html += '          <button class="vfx-btn" id="vfx-pan-right">HARD RIGHT</button>';
-    html += '        </div>';
-    html += '      </div>';
-    html += '    </div>';
-
-    // TAB 3: FX
-    html += '    <div data-vfx-pane="fx" style="display:none">';
-    html += '      <div class="vfx-card">';
-    html += '        <div class="vfx-sec-t">VOICE FX &amp; MODULATION</div>';
-    html += '        <div class="vfx-grid">';
-    html += '          <button class="vfx-btn" data-vfx-tog="tremolo">TREMOLO CHOP</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="echoFx">ECHO SLAPBACK</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="reverb">ARENA REVERB</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="robotFx">ROBOT COMB</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="radioFx">RADIO / PHONE</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="megaphone">MEGAPHONE</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="subBass">SUB-BASS 808</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="pitchProof">PITCHPROOF</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="studioAir">STUDIO AIR</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="bassPunch">BASS PUNCH</button>';
     html += '          <button class="vfx-btn" data-vfx-tog="deEsser">DE-ESSER</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="limiter">ANTI-CLIP</button>';
     html += '        </div>';
     html += '      </div>';
     html += '    </div>';
 
-    // TAB 4: TOOLS (MP3/Video -> VC, Background Video, Soundboard, Low-End Mode)
-    html += '    <div data-vfx-pane="tools" style="display:none">';
+    // TAB 3: MEDIA-TO-VC & LOOPING BACKGROUND VIDEO
+    html += '    <div data-vfx-pane="media" style="display:none">';
     html += '      <div class="vfx-card">';
-    html += '        <div class="vfx-sec-t">🎵 MP3 / VIDEO TO VC AUDIO</div>';
+    html += '        <div class="vfx-sec-t">🎵 UPLOAD MP3 / VIDEO TO VC</div>';
     html += '        <div class="vfx-sec-d" id="vfx-media-name">No file loaded. Upload MP3/WAV/MP4/WebM to play in VC!</div>';
-    html += '        <label class="vfx-file-btn">📂 UPLOAD MP3 / VIDEO FOR VC<input id="vfx-media-file" type="file" accept="audio/*,video/*" style="display:none"></label>';
+    html += '        <label class="vfx-file-btn">📂 CHOOSE MP3 / VIDEO FILE<input id="vfx-media-file" type="file" accept="audio/*,video/*" style="display:none"></label>';
     html += '        <div class="vfx-row">';
     html += '          <button class="vfx-btn vfx-purple" id="vfx-media-play">▶ PLAY IN VC</button>';
     html += '          <button class="vfx-btn" id="vfx-media-stop">■ STOP</button>';
@@ -2262,28 +2255,15 @@ const String _script = r'''
 
     html += '      <div class="vfx-card" style="margin-top:8px">';
     html += '        <div class="vfx-sec-t">🎬 LOOPING BACKGROUND VIDEO</div>';
-    html += '        <div class="vfx-sec-d">Plays behind Discord on PC &amp; Phone. Turn OFF anytime.</div>';
+    html += '        <div class="vfx-sec-d">Default Vecna Plasma or upload your own MP4/WebM loop!</div>';
     html += '        <div class="vfx-row">';
     html += '          <button class="vfx-btn" data-vfx-tog="bgVideoOn" id="vfx-bg-tog">BG VIDEO: OFF</button>';
-    html += '          <button class="vfx-btn" id="vfx-bg-clear">CLEAR VIDEO</button>';
+    html += '          <button class="vfx-btn" id="vfx-bg-clear">RESET DEFAULT</button>';
     html += '        </div>';
-    html += '        <label class="vfx-file-btn">🎥 UPLOAD CUSTOM BG VIDEO (MP4/WEBM)<input id="vfx-bg-file" type="file" accept="video/*" style="display:none"></label>';
-    html += '        <div class="vfx-sl-row"><span>BACKGROUND DIMNESS</span><span id="vfx-bgdim-out">78%</span></div>';
-    html += '        <input id="vfx-bgdim" type="range" min="0.3" max="0.94" step="0.02" value="0.78">';
-    html += '      </div>';
-
-    html += '      <div class="vfx-card" style="margin-top:8px">';
-    html += '        <div class="vfx-sec-t">⚡ SOUNDBOARD &amp; SYSTEM TOOLS</div>';
-    html += '        <div class="vfx-grid">';
-    html += '          <button class="vfx-btn" data-vfx-sfx="airhorn">AIRHORN</button>';
-    html += '          <button class="vfx-btn" data-vfx-sfx="boom">BASS DROP</button>';
-    html += '          <button class="vfx-btn" data-vfx-sfx="siren">SIREN</button>';
-    html += '          <button class="vfx-btn" data-vfx-sfx="laser">LASER ZAP</button>';
-    html += '          <button class="vfx-btn" data-vfx-sfx="beep">CENSOR BEEP</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="lowEndMode">LOW-END SMOOTH</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="monitor">MIC MONITOR</button>';
-    html += '          <button class="vfx-btn" data-vfx-tog="limiter">ANTI-CLIP LIMITER</button>';
-    html += '        </div>';
+    html += '        <label class="vfx-file-btn">🎥 UPLOAD CUSTOM BG VIDEO<input id="vfx-bg-file" type="file" accept="video/*" style="display:none"></label>';
+    html += '        <div class="vfx-sl-row"><span>DARKNESS OVERLAY</span><span id="vfx-bgdim-out">45%</span></div>';
+    html += '        <input id="vfx-bgdim" type="range" min="0.15" max="0.85" step="0.05" value="0.45">';
+    html += '        <button class="vfx-btn" data-vfx-tog="lowEndMode">LOW-END SMOOTH MODE</button>';
     html += '      </div>';
     html += '    </div>';
 
@@ -2379,12 +2359,6 @@ const String _script = r'''
     document.getElementById('vfx-arm-judge').addEventListener('click', function () { applyJudgePreset('judge'); });
     document.getElementById('vfx-drown').addEventListener('click', function () { applyJudgePreset('drown'); });
     document.getElementById('vfx-crusher').addEventListener('click', function () { applyJudgePreset('crusher'); });
-    document.getElementById('vfx-bp-clean').addEventListener('click', function () { applyJudgePreset('clean'); });
-    document.getElementById('vfx-bp-loud').addEventListener('click', function () { applyJudgePreset('judge'); });
-    document.getElementById('vfx-bp-nuke').addEventListener('click', function () { applyJudgePreset('drown'); });
-    document.getElementById('vfx-bp-custom').addEventListener('click', function () {
-      settings.open = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
-    });
     document.getElementById('vfx-open-packs').addEventListener('click', function () {
       settings.open = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
     });
@@ -2392,12 +2366,12 @@ const String _script = r'''
       settings.open = true; settings.tuningOpen = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
     });
 
-    document.getElementById('vfx-pan-left').addEventListener('click', function () {
-      settings.autoPan = false; settings.orbital8d = false; settings.pan = -1.0;
-      saveSettings(); applyAudioSettings(); updateFxPanel();
+    document.getElementById('vfx-test-mic').addEventListener('click', function () {
+      toggleMicPreview();
+      updateFxPanel();
     });
-    document.getElementById('vfx-pan-right').addEventListener('click', function () {
-      settings.autoPan = false; settings.orbital8d = false; settings.pan = 1.0;
+    document.getElementById('vfx-pan-center').addEventListener('click', function () {
+      settings.autoPan = false; settings.orbital8d = false; settings.pan = 0.0;
       saveSettings(); applyAudioSettings(); updateFxPanel();
     });
 
@@ -2412,9 +2386,8 @@ const String _script = r'''
       });
     }
     bindFxSlider('vfx-pan', 'pan', -1, 1, applyAudioSettings);
-    bindFxSlider('vfx-panspd', 'autoPanSpeed', 0.2, 4, null);
     bindFxSlider('vfx-mvol', 'mediaVol', 0, 3, applyAudioSettings);
-    bindFxSlider('vfx-bgdim', 'bgVideoDim', 0.3, 0.94, applyBgVideoState);
+    bindFxSlider('vfx-bgdim', 'bgVideoDim', 0.15, 0.85, applyBgVideoState);
 
     var mediaInput = document.getElementById('vfx-media-file');
     if (mediaInput) {
@@ -2425,12 +2398,16 @@ const String _script = r'''
         __vcMediaUrl = URL.createObjectURL(f);
         var mel = ensureVcMediaElement();
         if (mel) {
+          mel.muted = false;
+          mel.volume = 1.0;
           mel.src = __vcMediaUrl;
           mel.loop = !!settings.mediaLoop;
+          var ctx = getCtx();
+          if (ctx && ctx.state === 'suspended') ctx.resume().catch(function () {});
           mel.play().catch(function () {});
         }
         var lbl = document.getElementById('vfx-media-name');
-        if (lbl) lbl.textContent = 'Loaded: ' + f.name;
+        if (lbl) lbl.textContent = (window.__vecnaInVoice ? '● IN VC: ' : '● LOADED: ') + f.name;
         updateFxPanel();
       });
     }
@@ -2438,6 +2415,8 @@ const String _script = r'''
     document.getElementById('vfx-media-play').addEventListener('click', function () {
       var mel = ensureVcMediaElement();
       if (!mel || !mel.src) return;
+      var ctx = getCtx();
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(function () {});
       if (mel.paused) mel.play().catch(function () {}); else mel.pause();
       updateFxPanel();
     });
@@ -2482,6 +2461,7 @@ const String _script = r'''
     fxPanelEl.classList.toggle('vfx-open', !!settings.fxOpen);
 
     var curTab = settings.fxTab || 'loud';
+    if (curTab !== 'loud' && curTab !== '1v1' && curTab !== 'media') curTab = 'loud';
     var tabs = fxPanelEl.querySelectorAll('[data-vfx-tab]');
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].classList.toggle('vfx-active', tabs[i].getAttribute('data-vfx-tab') === curTab);
@@ -2503,10 +2483,16 @@ const String _script = r'''
     var playBtn = document.getElementById('vfx-media-play');
     if (playBtn) playBtn.textContent = (mel && !mel.paused) ? '⏸ PAUSE VC' : '▶ PLAY IN VC';
 
+    var testBtn = document.getElementById('vfx-test-mic');
+    if (testBtn) {
+      var prev = !!window.__vecnaPreviewActive;
+      testBtn.classList.toggle('vfx-on', prev);
+      testBtn.textContent = prev ? '🎙 LIVE MIC PREVIEW: ON' : '🎙 LIVE MIC PREVIEW (TEST VOICE)';
+    }
     var monTxt = document.getElementById('vfx-mon-status');
     if (monTxt) {
-      var monOn = !!settings.monitor || !!window.__vecnaPreviewActive;
-      monTxt.textContent = 'Monitor: ' + (monOn ? 'ON' : 'OFF') + ' · ' + pct(settings.mediaVol);
+      var monOn = !!window.__vecnaPreviewActive;
+      monTxt.textContent = 'Preview: ' + (monOn ? 'ON' : 'OFF') + ' · Media Vol: ' + pct(settings.mediaVol);
     }
 
     var panOut = document.getElementById('vfx-pan-out');

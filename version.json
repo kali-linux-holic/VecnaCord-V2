@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.0.3",
-  "latestBuild": 6,
-  "minRequiredBuild": 6,
+  "latestVersion": "2.0.4",
+  "latestBuild": 7,
+  "minRequiredBuild": 7,
   "forceUpdate": true,
-  "notes": "Mandatory auto-update system, Voice FX (35+ tools), looping background video, and Discord token anti-logout fix.",
+  "notes": "Fixed 20x echo loop, pure-loud clear DSP, minimal OP 1v1/Loud Test UI, visible looping BG video, and VC MP3/video player.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
