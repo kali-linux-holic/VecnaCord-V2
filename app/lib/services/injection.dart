@@ -337,6 +337,25 @@ const String _script = r'''
     limiter: true,
     remoteBoost: true,
     monitor: false,
+    // Voice FX / Pans / Tools state
+    pan: 0.0,
+    autoPan: false,
+    autoPanSpeed: 1.2,
+    orbital8d: false,
+    tremolo: false,
+    echoFx: false,
+    robotFx: false,
+    radioFx: false,
+    judgeMode: false,
+    drownMode: false,
+    pcCrusher: false,
+    // Background Video & Media-to-VC & Low-End Mode
+    bgVideoOn: false,
+    bgVideoDim: 0.78,
+    lowEndMode: (navigator.hardwareConcurrency || 4) <= 4,
+    mediaVol: 1.0,
+    mediaSolo: false,
+    mediaLoop: true,
     // UI state
     open: false,
     minimized: false,
@@ -345,7 +364,13 @@ const String _script = r'''
     posX: null,
     posY: null,
     fabX: null,
-    fabY: null
+    fabY: null,
+    fxOpen: false,
+    fxTab: 'loud',
+    fxPosX: null,
+    fxPosY: null,
+    fxFabX: null,
+    fxFabY: null
   };
 
   function clamp(n, min, max) {
@@ -379,7 +404,9 @@ const String _script = r'''
     ctx: null,
     src: null,
     mobilePre: null,
+    preAnalyser: null,
     hp: null,
+    radioLp: null,
     mud: null,
     presence: null,
     bite: null,
@@ -388,8 +415,10 @@ const String _script = r'''
     bass: null,
     pitchTilt: null,
     analyser: null,
+    outAnalyser: null,
     gateGain: null,
     gain: null,
+    tremoloGain: null,
     shaper: null,
     comp: null,
     makeupGain: null,
@@ -398,14 +427,24 @@ const String _script = r'''
     reverbFb: null,
     reverbDamp: null,
     reverbWet: null,
+    echoDelay: null,
+    echoFb: null,
+    echoWet: null,
     haasDelay: null,
     haasGain: null,
     merger: null,
+    panner: null,
     limiter: null,
     dest: null,
     monitorGain: null,
+    mediaEl: null,
+    mediaSrc: null,
+    mediaGain: null,
+    sfxGain: null,
     stream: null,
     gateBuf: null,
+    preBuf: null,
+    outBuf: null,
     gateHoldUntil: 0
   };
 
@@ -438,22 +477,24 @@ const String _script = r'''
 
   function disconnectGraph() {
     var nodes = [
-      audio.src, audio.mobilePre, audio.hp, audio.mud, audio.presence,
-      audio.bite, audio.deEss, audio.air, audio.bass, audio.pitchTilt, audio.analyser,
-      audio.gateGain, audio.gain, audio.shaper, audio.comp, audio.makeupGain,
+      audio.src, audio.mobilePre, audio.preAnalyser, audio.hp, audio.radioLp, audio.mud, audio.presence,
+      audio.bite, audio.deEss, audio.air, audio.bass, audio.pitchTilt, audio.analyser, audio.outAnalyser,
+      audio.gateGain, audio.gain, audio.tremoloGain, audio.shaper, audio.comp, audio.makeupGain,
       audio.dryGain, audio.reverbDelay, audio.reverbFb, audio.reverbDamp,
-      audio.reverbWet, audio.haasDelay, audio.haasGain, audio.merger,
-      audio.limiter, audio.dest, audio.monitorGain
+      audio.reverbWet, audio.echoDelay, audio.echoFb, audio.echoWet,
+      audio.haasDelay, audio.haasGain, audio.merger, audio.panner,
+      audio.limiter, audio.dest, audio.monitorGain, audio.mediaGain, audio.sfxGain
     ];
     for (var i = 0; i < nodes.length; i++) {
       try { if (nodes[i]) nodes[i].disconnect(); } catch (e) {}
     }
-    audio.src = audio.mobilePre = audio.hp = audio.mud = audio.presence = null;
-    audio.bite = audio.deEss = audio.air = audio.bass = audio.pitchTilt = audio.analyser = null;
-    audio.gateGain = audio.gain = audio.shaper = audio.comp = audio.makeupGain = null;
+    audio.src = audio.mobilePre = audio.preAnalyser = audio.hp = audio.radioLp = audio.mud = audio.presence = null;
+    audio.bite = audio.deEss = audio.air = audio.bass = audio.pitchTilt = audio.analyser = audio.outAnalyser = null;
+    audio.gateGain = audio.gain = audio.tremoloGain = audio.shaper = audio.comp = audio.makeupGain = null;
     audio.dryGain = audio.reverbDelay = audio.reverbFb = audio.reverbDamp = audio.reverbWet = null;
-    audio.haasDelay = audio.haasGain = audio.merger = null;
-    audio.limiter = audio.dest = audio.monitorGain = null;
+    audio.echoDelay = audio.echoFb = audio.echoWet = null;
+    audio.haasDelay = audio.haasGain = audio.merger = audio.panner = null;
+    audio.limiter = audio.dest = audio.monitorGain = audio.mediaGain = audio.sfxGain = null;
   }
 
   function effectiveMicGain() {
@@ -483,7 +524,11 @@ const String _script = r'''
       audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 2.0 : 1.0, now, 0.02);
     }
     if (audio.hp) {
-      audio.hp.frequency.setTargetAtTime(settings.megaphone ? 340 : (clarityOn ? 120 : 65), now, 0.02);
+      var hpFreq = settings.radioFx ? 420 : (settings.megaphone ? 340 : (clarityOn ? 120 : 65));
+      audio.hp.frequency.setTargetAtTime(hpFreq, now, 0.02);
+    }
+    if (audio.radioLp) {
+      audio.radioLp.frequency.setTargetAtTime(settings.radioFx ? 3100 : (settings.robotFx ? 4500 : 19500), now, 0.02);
     }
     if (audio.mud) {
       audio.mud.gain.setTargetAtTime(settings.megaphone ? 5.0 : (clarityOn ? -4.5 : 0), now, 0.02);
@@ -513,10 +558,15 @@ const String _script = r'''
       audio.pitchTilt.frequency.setTargetAtTime(settings.pitchProof ? 950 : 1000, now, 0.02);
     }
     if (audio.gain) {
-      audio.gain.gain.setTargetAtTime(micVal, now, 0.02);
+      var soloMute = !!(settings.mediaSolo && audio.mediaEl && !audio.mediaEl.paused);
+      audio.gain.gain.setTargetAtTime(soloMute ? 0.0 : micVal, now, 0.02);
+    }
+    if (audio.mediaGain) {
+      audio.mediaGain.gain.setTargetAtTime(clamp(settings.mediaVol, 0, 3.0), now, 0.02);
     }
     if (audio.shaper) {
-      var drive = settings.godmode ? 7.5 : (settings.vecnaOg ? 2.4 : 0);
+      var drive = settings.drownMode || settings.pcCrusher ? 10.5 : (settings.godmode ? 7.5 : (settings.vecnaOg ? 2.4 : 0));
+      if (settings.robotFx) drive = Math.max(drive, 6.0);
       audio.shaper.curve = makeSaturationCurve(drive);
     }
     if (audio.comp) {
@@ -538,6 +588,20 @@ const String _script = r'''
     if (audio.reverbWet && audio.reverbFb) {
       audio.reverbWet.gain.setTargetAtTime(settings.reverb ? 0.38 : 0.0, now, 0.02);
       audio.reverbFb.gain.setTargetAtTime(settings.reverb ? 0.42 : 0.0, now, 0.02);
+    }
+    if (audio.echoWet && audio.echoFb) {
+      var echoOn = !!settings.echoFx || !!settings.robotFx;
+      if (audio.echoDelay) {
+        audio.echoDelay.delayTime.setTargetAtTime(settings.robotFx ? 0.014 : 0.22, now, 0.02);
+      }
+      audio.echoWet.gain.setTargetAtTime(echoOn ? (settings.robotFx ? 0.65 : 0.42) : 0.0, now, 0.02);
+      audio.echoFb.gain.setTargetAtTime(echoOn ? (settings.robotFx ? 0.72 : 0.38) : 0.0, now, 0.02);
+    }
+    if (audio.panner && !settings.autoPan && !settings.orbital8d) {
+      audio.panner.pan.setTargetAtTime(clamp(settings.pan, -1.0, 1.0), now, 0.02);
+    }
+    if (audio.tremoloGain && !settings.tremolo) {
+      audio.tremoloGain.gain.setTargetAtTime(1.0, now, 0.02);
     }
     if (audio.haasDelay && audio.haasGain) {
       var delayTime = settings.quickHaas ? 0.018 : (settings.wider ? 0.011 : 0.0);
@@ -575,10 +639,18 @@ const String _script = r'''
     var mobilePre = ctx.createGain();
     mobilePre.gain.value = IS_MOBILE ? 2.0 : 1.0;
 
+    var preAnalyser = ctx.createAnalyser();
+    preAnalyser.fftSize = 256;
+
     var hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = 120;
     hp.Q.value = 1.0;
+
+    var radioLp = ctx.createBiquadFilter();
+    radioLp.type = 'lowpass';
+    radioLp.frequency.value = 19500;
+    radioLp.Q.value = 0.8;
 
     var mud = ctx.createBiquadFilter();
     mud.type = 'peaking';
@@ -623,11 +695,17 @@ const String _script = r'''
     var analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
 
+    var outAnalyser = ctx.createAnalyser();
+    outAnalyser.fftSize = 256;
+
     var gateGain = ctx.createGain();
     gateGain.gain.value = 1.0;
 
     var gain = ctx.createGain();
     gain.gain.value = effectiveMicGain();
+
+    var tremoloGain = ctx.createGain();
+    tremoloGain.gain.value = 1.0;
 
     var comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -32;
@@ -669,6 +747,20 @@ const String _script = r'''
     haasGain.gain.value = 0;
     var merger = ctx.createChannelMerger(2);
 
+    var echoDelay = ctx.createDelay(1.0);
+    echoDelay.delayTime.value = 0.22;
+    var echoFb = ctx.createGain();
+    echoFb.gain.value = 0.0;
+    var echoWet = ctx.createGain();
+    echoWet.gain.value = 0.0;
+    shaper.connect(echoDelay);
+    echoDelay.connect(echoFb);
+    echoFb.connect(echoDelay);
+    echoDelay.connect(echoWet);
+
+    var panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (panner) panner.pan.value = clamp(settings.pan, -1.0, 1.0);
+
     // Ultra-fast brickwall safety limiter
     var limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -0.4;
@@ -684,8 +776,10 @@ const String _script = r'''
     monitorGain.gain.value = (settings.monitor || window.__vecnaPreviewActive) ? 0.6 : 0;
 
     src.connect(mobilePre);
-    mobilePre.connect(hp);
-    hp.connect(mud);
+    mobilePre.connect(preAnalyser);
+    preAnalyser.connect(hp);
+    hp.connect(radioLp);
+    radioLp.connect(mud);
     mud.connect(presence);
     presence.connect(bite);
     bite.connect(deEss);
@@ -695,7 +789,8 @@ const String _script = r'''
     pitchTilt.connect(analyser);
     analyser.connect(gateGain);
     gateGain.connect(gain);
-    gain.connect(comp);
+    gain.connect(tremoloGain);
+    tremoloGain.connect(comp);
     comp.connect(makeupGain);
     makeupGain.connect(shaper);
 
@@ -707,16 +802,48 @@ const String _script = r'''
     dryGain.connect(merger, 0, 1);
     reverbWet.connect(merger, 0, 0);
     reverbWet.connect(merger, 0, 1);
+    echoWet.connect(merger, 0, 0);
+    echoWet.connect(merger, 0, 1);
     haasGain.connect(merger, 0, 1);
 
-    merger.connect(limiter);
+    if (panner) {
+      merger.connect(panner);
+      panner.connect(outAnalyser);
+    } else {
+      merger.connect(outAnalyser);
+    }
+    outAnalyser.connect(limiter);
     limiter.connect(dest);
     limiter.connect(monitorGain);
     monitorGain.connect(ctx.destination);
 
+    // Media-to-VC & Soundboard buses
+    var mediaGain = ctx.createGain();
+    mediaGain.gain.value = clamp(settings.mediaVol, 0, 3.0);
+    mediaGain.connect(limiter);
+    mediaGain.connect(monitorGain);
+
+    var sfxGain = ctx.createGain();
+    sfxGain.gain.value = 0.95;
+    sfxGain.connect(limiter);
+    sfxGain.connect(monitorGain);
+
+    var mediaEl = ensureVcMediaElement();
+    if (mediaEl) {
+      try {
+        if (!mediaEl.__vecnaMediaSrc || mediaEl.__vecnaMediaCtx !== ctx) {
+          mediaEl.__vecnaMediaSrc = ctx.createMediaElementSource(mediaEl);
+          mediaEl.__vecnaMediaCtx = ctx;
+        }
+        mediaEl.__vecnaMediaSrc.connect(mediaGain);
+      } catch (e) {}
+    }
+
     audio.src = src;
     audio.mobilePre = mobilePre;
+    audio.preAnalyser = preAnalyser;
     audio.hp = hp;
+    audio.radioLp = radioLp;
     audio.mud = mud;
     audio.presence = presence;
     audio.bite = bite;
@@ -725,8 +852,10 @@ const String _script = r'''
     audio.bass = bass;
     audio.pitchTilt = pitchTilt;
     audio.analyser = analyser;
+    audio.outAnalyser = outAnalyser;
     audio.gateGain = gateGain;
     audio.gain = gain;
+    audio.tremoloGain = tremoloGain;
     audio.shaper = shaper;
     audio.comp = comp;
     audio.makeupGain = makeupGain;
@@ -735,37 +864,64 @@ const String _script = r'''
     audio.reverbFb = reverbFb;
     audio.reverbDamp = reverbDamp;
     audio.reverbWet = reverbWet;
+    audio.echoDelay = echoDelay;
+    audio.echoFb = echoFb;
+    audio.echoWet = echoWet;
     audio.haasDelay = haasDelay;
     audio.haasGain = haasGain;
     audio.merger = merger;
+    audio.panner = panner;
     audio.limiter = limiter;
     audio.dest = dest;
     audio.monitorGain = monitorGain;
+    audio.mediaEl = mediaEl;
+    audio.mediaGain = mediaGain;
+    audio.sfxGain = sfxGain;
     audio.stream = stream;
     audio.gateBuf = new Uint8Array(analyser.fftSize);
+    audio.preBuf = new Uint8Array(preAnalyser.fftSize);
+    audio.outBuf = new Uint8Array(outAnalyser.fftSize);
 
     applyAudioSettings();
     return dest.stream;
   }
 
-  // Real-time noise gate + VU meter tick (35ms)
-  setInterval(function () {
-    var active = (window.__vecnaInVoice || window.__vecnaPreviewActive) && audio.analyser && audio.ctx;
-    if (!active) {
-      var vuIdle = document.getElementById('vc-vu-fill');
-      if (vuIdle) vuIdle.style.width = '0%';
-      return;
-    }
-    var buf = audio.gateBuf;
-    if (!buf) return;
-    audio.analyser.getByteTimeDomainData(buf);
+  // Real-time noise gate + VU/VoiceFX meters + LFO panner/tremolo tick
+  var __vecnaTickCount = 0;
+  function measureAnalyser(an, buf) {
+    if (!an || !buf) return { rms: 0, peak: 0, db: -99.0 };
+    an.getByteTimeDomainData(buf);
     var sumSq = 0;
+    var peak = 0;
     for (var i = 0; i < buf.length; i++) {
       var sample = (buf[i] - 128) / 128;
+      var abs = Math.abs(sample);
+      if (abs > peak) peak = abs;
       sumSq += sample * sample;
     }
     var rms = Math.sqrt(sumSq / buf.length);
     var db = 20 * Math.log10(Math.max(rms, 1e-5));
+    return { rms: rms, peak: peak, db: db };
+  }
+
+  setInterval(function () {
+    __vecnaTickCount++;
+    if (settings.lowEndMode && (__vecnaTickCount % 2) === 1) return;
+
+    var active = (window.__vecnaInVoice || window.__vecnaPreviewActive) && audio.analyser && audio.ctx;
+    if (!active) {
+      var vuIdle = document.getElementById('vc-vu-fill');
+      if (vuIdle) vuIdle.style.width = '0%';
+      if (settings.fxOpen) {
+        var b1 = document.getElementById('vfx-pre-bar'); if (b1) b1.style.width = '0%';
+        var b2 = document.getElementById('vfx-post-bar'); if (b2) b2.style.width = '0%';
+        var b3 = document.getElementById('vfx-out-bar'); if (b3) b3.style.width = '0%';
+      }
+      return;
+    }
+
+    var postM = measureAnalyser(audio.analyser, audio.gateBuf);
+    var db = postM.db;
 
     var vuFill = document.getElementById('vc-vu-fill');
     if (vuFill) {
@@ -782,7 +938,40 @@ const String _script = r'''
       var target = nowMs <= audio.gateHoldUntil ? 1.0 : 0.05;
       audio.gateGain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.025);
     }
-  }, 35);
+
+    var tSec = Date.now() / 1000;
+    if (audio.panner && (settings.autoPan || settings.orbital8d)) {
+      var spd = settings.orbital8d ? 1.6 : clamp(settings.autoPanSpeed, 0.2, 4.0);
+      var panVal = Math.sin(tSec * spd * Math.PI);
+      audio.panner.pan.setTargetAtTime(panVal, audio.ctx.currentTime, 0.03);
+    }
+    if (audio.tremoloGain && settings.tremolo) {
+      var trem = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(tSec * 11.0 * Math.PI));
+      audio.tremoloGain.gain.setTargetAtTime(trem, audio.ctx.currentTime, 0.015);
+    }
+
+    if (settings.fxOpen) {
+      var preM = measureAnalyser(audio.preAnalyser, audio.preBuf);
+      var outM = measureAnalyser(audio.outAnalyser, audio.outBuf);
+      var prePct = clamp((preM.db + 70) / 65, 0, 1) * 100;
+      var postPct = clamp((postM.db + 70) / 65, 0, 1) * 100;
+      var outPeakDb = 20 * Math.log10(Math.max(outM.peak, 1e-3));
+      var outPct = clamp((outPeakDb + 60) / 60, 0, 1) * 100;
+
+      var preBar = document.getElementById('vfx-pre-bar');
+      var preTxt = document.getElementById('vfx-pre-txt');
+      var postBar = document.getElementById('vfx-post-bar');
+      var postTxt = document.getElementById('vfx-post-txt');
+      var outBar = document.getElementById('vfx-out-bar');
+      var outTxt = document.getElementById('vfx-out-txt');
+      if (preBar) preBar.style.width = prePct.toFixed(0) + '%';
+      if (preTxt) preTxt.textContent = prePct.toFixed(0) + '% (' + preM.db.toFixed(1) + ' dBFS)';
+      if (postBar) postBar.style.width = postPct.toFixed(0) + '%';
+      if (postTxt) postTxt.textContent = postPct.toFixed(0) + '% (' + postM.db.toFixed(1) + ' dBFS)';
+      if (outBar) outBar.style.width = outPct.toFixed(0) + '%';
+      if (outTxt) outTxt.textContent = outPct.toFixed(0) + '% (' + outPeakDb.toFixed(1) + ' dB)';
+    }
+  }, 40);
 
   function hookRemoteAudio(el, out) {
     if (!el || el.__vecnaAudioHooked) return;
@@ -1614,21 +1803,691 @@ const String _script = r'''
   window.__vecnaEnsurePanel = function () {
     buildPanel();
     updatePanel();
+    initBgVideo();
+    buildFxPanel();
+    updateFxPanel();
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      buildPanel();
+  // ---------------------------------------------------------------------
+  // 4. MEDIA-TO-VC INJECTOR, SOUNDBOARD & LOOPING BACKGROUND VIDEO ENGINE
+  // ---------------------------------------------------------------------
+  var __bgBlobUrl = null;
+  var __vcMediaUrl = null;
+  var __bgCanvasTimer = null;
+
+  function ensureVcMediaElement() {
+    var el = document.getElementById('vecna-vc-media');
+    if (el) return el;
+    if (!document.body && !document.documentElement) return null;
+    el = document.createElement('video');
+    el.id = 'vecna-vc-media';
+    el.setAttribute('playsinline', '');
+    el.style.display = 'none';
+    el.loop = !!settings.mediaLoop;
+    el.addEventListener('play', function () {
+      applyAudioSettings();
+      updateFxPanel();
+    });
+    el.addEventListener('pause', function () {
+      applyAudioSettings();
+      updateFxPanel();
+    });
+    el.addEventListener('ended', function () {
+      applyAudioSettings();
+      updateFxPanel();
+    });
+    (document.body || document.documentElement).appendChild(el);
+    return el;
+  }
+
+  function playSoundboard(kind) {
+    var ctx = getCtx();
+    if (!ctx) return;
+    var destNode = audio.sfxGain || ctx.destination;
+    var now = ctx.currentTime;
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    osc.connect(g);
+    g.connect(destNode);
+    if (kind === 'airhorn') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.linearRampToValueAtTime(466, now + 0.08);
+      osc.frequency.setValueAtTime(440, now + 0.14);
+      g.gain.setValueAtTime(0.45, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.65);
+      osc.start(now);
+      osc.stop(now + 0.68);
+    } else if (kind === 'boom') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + 0.55);
+      g.gain.setValueAtTime(0.85, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+      osc.start(now);
+      osc.stop(now + 0.62);
+    } else if (kind === 'siren') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.linearRampToValueAtTime(1180, now + 0.35);
+      osc.frequency.linearRampToValueAtTime(620, now + 0.7);
+      g.gain.setValueAtTime(0.35, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.75);
+      osc.start(now);
+      osc.stop(now + 0.78);
+    } else if (kind === 'laser') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1400, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.25);
+      g.gain.setValueAtTime(0.3, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1000, now);
+      g.gain.setValueAtTime(0.35, now);
+      g.gain.setValueAtTime(0.001, now + 0.35);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    }
+  }
+
+  function openMediaDb(cb) {
+    try {
+      var req = indexedDB.open('vecna_media_db', 1);
+      req.onupgradeneeded = function (ev) {
+        var db = ev.target.result;
+        if (!db.objectStoreNames.contains('files')) db.createObjectStore('files');
+      };
+      req.onsuccess = function (ev) { cb(null, ev.target.result); };
+      req.onerror = function () { cb(new Error('idb_err')); };
+    } catch (e) { cb(e); }
+  }
+
+  function saveBgVideoBlob(file) {
+    openMediaDb(function (err, db) {
+      if (err || !db) return;
+      try {
+        var tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(file, 'bg_video');
+      } catch (e) {}
+    });
+  }
+
+  function loadBgVideoBlob(cb) {
+    openMediaDb(function (err, db) {
+      if (err || !db) { cb(null); return; }
+      try {
+        var tx = db.transaction('files', 'readonly');
+        var r = tx.objectStore('files').get('bg_video');
+        r.onsuccess = function () { cb(r.result || null); };
+        r.onerror = function () { cb(null); };
+      } catch (e) { cb(null); }
+    });
+  }
+
+  function clearBgVideo() {
+    if (__bgBlobUrl) {
+      try { URL.revokeObjectURL(__bgBlobUrl); } catch (e) {}
+      __bgBlobUrl = null;
+    }
+    var vid = document.getElementById('vecna-bg-video');
+    if (vid) {
+      try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {}
+    }
+    openMediaDb(function (err, db) {
+      if (err || !db) return;
+      try {
+        var tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').delete('bg_video');
+      } catch (e) {}
+    });
+    settings.bgVideoOn = false;
+    saveSettings();
+    applyBgVideoState();
+    updateFxPanel();
+  }
+
+  function startBuiltinBgCanvas(canvas) {
+    if (__bgCanvasTimer) { clearInterval(__bgCanvasTimer); __bgCanvasTimer = null; }
+    if (!canvas) return;
+    var ctx2 = canvas.getContext('2d');
+    if (!ctx2) return;
+    var phase = 0;
+    __bgCanvasTimer = setInterval(function () {
+      if (!settings.bgVideoOn || __bgBlobUrl) return;
+      var w = canvas.width = 240;
+      var h = canvas.height = 160;
+      phase += 0.04;
+      var g = ctx2.createRadialGradient(
+        w * (0.5 + 0.25 * Math.sin(phase)),
+        h * (0.5 + 0.2 * Math.cos(phase * 0.8)),
+        10,
+        w * 0.5,
+        h * 0.5,
+        w * 0.75
+      );
+      g.addColorStop(0, '#a8123b');
+      g.addColorStop(0.5, '#3b0c4f');
+      g.addColorStop(1, '#07040e');
+      ctx2.fillStyle = g;
+      ctx2.fillRect(0, 0, w, h);
+    }, settings.lowEndMode ? 120 : 60);
+  }
+
+  function applyBgVideoState() {
+    var root = document.documentElement;
+    if (!root) return;
+    root.style.setProperty('--vecna-bg-dim', String(clamp(settings.bgVideoDim, 0.3, 0.94)));
+    root.classList.toggle('vecna-bg-on', !!settings.bgVideoOn);
+    root.classList.toggle('vecna-low-end', !!settings.lowEndMode);
+
+    var wrap = document.getElementById('vecna-bg-wrap');
+    var vid = document.getElementById('vecna-bg-video');
+    var canvas = document.getElementById('vecna-bg-canvas');
+    if (!wrap) return;
+    wrap.style.display = settings.bgVideoOn ? 'block' : 'none';
+    if (settings.bgVideoOn) {
+      if (__bgBlobUrl && vid) {
+        if (vid.src !== __bgBlobUrl) vid.src = __bgBlobUrl;
+        vid.style.display = 'block';
+        if (canvas) canvas.style.display = 'none';
+        vid.play().catch(function () {});
+      } else {
+        if (vid) { try { vid.pause(); } catch (e) {} vid.style.display = 'none'; }
+        if (canvas) { canvas.style.display = 'block'; startBuiltinBgCanvas(canvas); }
+      }
+    } else {
+      if (vid) { try { vid.pause(); } catch (e) {} }
+      if (__bgCanvasTimer) { clearInterval(__bgCanvasTimer); __bgCanvasTimer = null; }
+    }
+  }
+
+  function initBgVideo() {
+    if (!document.getElementById('vecna-bg-style')) {
+      var st = document.createElement('style');
+      st.id = 'vecna-bg-style';
+      st.textContent =
+        '#vecna-bg-wrap{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;display:none;background:#07040e;}' +
+        '#vecna-bg-video,#vecna-bg-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;pointer-events:none;}' +
+        'html.vecna-bg-on body,html.vecna-bg-on #app-mount{background:transparent!important;}' +
+        'html.vecna-bg-on [class*="app_"],html.vecna-bg-on [class*="bg_"],html.vecna-bg-on [class*="layers_"]{background:rgba(10,7,18,var(--vecna-bg-dim,0.78))!important;}' +
+        'html.vecna-bg-on [class*="sidebar_"],html.vecna-bg-on [class*="chat_"],html.vecna-bg-on [class*="container_"],html.vecna-bg-on [class*="panels_"],html.vecna-bg-on [class*="members_"],html.vecna-bg-on [class*="scroller_"]{background-color:rgba(12,8,20,0.42)!important;}' +
+        'html.vecna-low-end *{box-shadow:none!important;backdrop-filter:none!important;}';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    if (!document.getElementById('vecna-bg-wrap') && (document.body || document.documentElement)) {
+      var wrap = document.createElement('div');
+      wrap.id = 'vecna-bg-wrap';
+      wrap.innerHTML =
+        '<video id="vecna-bg-video" autoplay loop muted playsinline disablePictureInPicture></video>' +
+        '<canvas id="vecna-bg-canvas"></canvas>';
+      var parent = document.body || document.documentElement;
+      parent.insertBefore(wrap, parent.firstChild);
+    }
+    if (!__bgBlobUrl) {
+      loadBgVideoBlob(function (blob) {
+        if (blob) {
+          __bgBlobUrl = URL.createObjectURL(blob);
+          applyBgVideoState();
+          updateFxPanel();
+        }
+      });
+    }
+    applyBgVideoState();
+  }
+
+  // ---------------------------------------------------------------------
+  // 5. VOICE FX + 30+ TOOLS PANEL (SIDE BUTTON #2, SCREENSHOT #2 UI)
+  // ---------------------------------------------------------------------
+  var fxPanelEl = null;
+
+  function applyFxPanelPosition() {
+    if (!fxPanelEl) return;
+    if (settings.fxPosX === null || settings.fxPosY === null) {
+      var c0 = clampRectPosition(fxPanelEl, 14, 48, 348, 560);
+      fxPanelEl.style.left = c0.x + 'px';
+      fxPanelEl.style.top = c0.y + 'px';
+      return;
+    }
+    var c = clampRectPosition(fxPanelEl, settings.fxPosX, settings.fxPosY, 348, 560);
+    fxPanelEl.style.left = c.x + 'px';
+    fxPanelEl.style.top = c.y + 'px';
+  }
+
+  function applyFxFabPosition() {
+    var fab = document.getElementById('vecna-fx-fab');
+    if (!fab) return;
+    if (settings.fxFabX === null || settings.fxFabY === null) {
+      var defX = Math.max(8, window.innerWidth - 66);
+      var defY = Math.max(16, Math.round(window.innerHeight * 0.45) + 62);
+      var c0 = clampRectPosition(fab, defX, defY, 50, 50);
+      fab.style.left = c0.x + 'px';
+      fab.style.top = c0.y + 'px';
+      return;
+    }
+    var c = clampRectPosition(fab, settings.fxFabX, settings.fxFabY, 50, 50);
+    fab.style.left = c.x + 'px';
+    fab.style.top = c.y + 'px';
+  }
+
+  function buildFxPanel() {
+    if (document.getElementById('vecna-fx-root')) return;
+    if (!document.documentElement) return;
+
+    var root = document.createElement('div');
+    root.id = 'vecna-fx-root';
+
+    var css = '';
+    css += '#vecna-fx-root,#vecna-fx-root *{box-sizing:border-box;font-family:"Segoe UI",Roboto,sans-serif;}';
+    css += '#vecna-fx-fab{position:fixed;left:16px;top:56%;z-index:2147483646;width:52px;height:52px;border:1.5px solid #a855f7;border-radius:14px;background:linear-gradient(145deg,#7c3aed 0%,#db2777 100%);color:#fff;font-size:13px;font-weight:900;letter-spacing:1px;cursor:grab;box-shadow:0 8px 24px rgba(0,0,0,0.65),0 0 18px rgba(168,85,247,0.6);display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;}';
+    css += '#vecna-fx-panel{position:fixed;left:14px;top:48px;z-index:2147483647;width:348px;max-width:calc(100vw - 16px);max-height:calc(100vh - 24px);background:#0a0614;color:#f3efff;border:1.5px solid #8b5cf6;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.88),0 0 24px rgba(236,72,153,0.22);display:none;flex-direction:column;overflow:hidden;user-select:none;}';
+    css += '#vecna-fx-panel.vfx-open{display:flex;}';
+    css += '.vfx-head{display:flex;justify-content:space-between;align-items:flex-start;padding:12px 14px 8px;cursor:move;touch-action:none;border-bottom:1px solid rgba(139,92,246,0.25);}';
+    css += '.vfx-title{font-size:17px;font-weight:800;color:#fff;}';
+    css += '.vfx-sub{font-size:10.5px;color:#9ca3af;margin-top:2px;}';
+    css += '.vfx-close{border:0;background:transparent;color:#cbd5e1;font-size:20px;line-height:1;cursor:pointer;padding:2px 6px;}';
+    css += '.vfx-tabs{display:flex;gap:6px;padding:8px 12px 4px;}';
+    css += '.vfx-tab{border:0;background:transparent;color:#9ca3af;font-size:11px;font-weight:800;padding:6px 11px;border-radius:8px;cursor:pointer;letter-spacing:0.6px;}';
+    css += '.vfx-tab.vfx-active{background:linear-gradient(135deg,#7c3aed,#6366f1);color:#fff;}';
+    css += '.vfx-body{flex:1;overflow-y:auto;padding:8px 12px 14px;display:flex;flex-direction:column;gap:10px;}';
+    css += '.vfx-card{background:#0f0a1d;border:1px solid rgba(139,92,246,0.35);border-radius:12px;padding:11px;display:flex;flex-direction:column;gap:8px;}';
+    css += '.vfx-sec-t{font-size:11px;font-weight:800;letter-spacing:0.9px;color:#d8b4fe;text-transform:uppercase;}';
+    css += '.vfx-sec-d{font-size:10.5px;color:#94a3b8;line-height:1.35;}';
+    css += '.vfx-meter-row{display:flex;justify-content:space-between;font-size:10.5px;color:#cbd5e1;margin-bottom:2px;}';
+    css += '.vfx-meter-bg{width:100%;height:4px;background:#1e1633;border-radius:3px;overflow:hidden;margin-bottom:6px;}';
+    css += '.vfx-meter-fill{width:0%;height:100%;background:linear-gradient(90deg,#38bdf8,#a855f7,#ec4899);transition:width 50ms linear;}';
+    css += '.vfx-row{display:flex;gap:8px;}';
+    css += '.vfx-btn{flex:1;border:1px solid rgba(139,92,246,0.45);background:#150f29;color:#e2e8f0;font-size:11px;font-weight:800;padding:10px 8px;border-radius:10px;cursor:pointer;text-align:center;text-transform:uppercase;}';
+    css += '.vfx-btn.vfx-purple{background:linear-gradient(135deg,#7c3aed,#8b5cf6);border-color:#a78bfa;color:#fff;}';
+    css += '.vfx-btn.vfx-pink{background:linear-gradient(135deg,#f43f5e,#ec4899);border-color:#fb7185;color:#fff;}';
+    css += '.vfx-btn.vfx-on{border-color:#22c55e;background:#0f2e1f;color:#86efac;}';
+    css += '.vfx-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}';
+    css += '.vfx-sl-row{display:flex;justify-content:space-between;font-size:10.5px;font-weight:700;color:#cbd5e1;}';
+    css += '.vfx-card input[type=range]{width:100%;accent-color:#a855f7;height:16px;cursor:pointer;}';
+    css += '.vfx-file-btn{display:block;text-align:center;padding:9px;border-radius:10px;border:1px dashed #8b5cf6;background:#140d26;color:#e9d5ff;font-size:11px;font-weight:700;cursor:pointer;}';
+
+    var html = '<style>' + css + '</style>';
+    html += '<div id="vecna-fx-fab" role="button" tabindex="0" title="Voice FX & 30+ Tools">FX</div>';
+    html += '<section id="vecna-fx-panel" aria-label="Voice FX">';
+    html += '  <div class="vfx-head" id="vfx-drag-handle">';
+    html += '    <div><div class="vfx-title">Voice FX</div><div class="vfx-sub">Mic DSP · Opus 510 kbps · 48 kHz stereo</div></div>';
+    html += '    <button class="vfx-close" id="vfx-close">×</button>';
+    html += '  </div>';
+    html += '  <div class="vfx-tabs">';
+    html += '    <button class="vfx-tab" data-vfx-tab="loud">LOUD</button>';
+    html += '    <button class="vfx-tab" data-vfx-tab="pans">PANS</button>';
+    html += '    <button class="vfx-tab" data-vfx-tab="fx">FX</button>';
+    html += '    <button class="vfx-tab" data-vfx-tab="tools">TOOLS</button>';
+    html += '  </div>';
+    html += '  <div class="vfx-body">';
+
+    // TAB 1: LOUD (Screenshot 2 layout)
+    html += '    <div data-vfx-pane="loud">';
+    html += '      <div class="vfx-card">';
+    html += '        <div class="vfx-meter-row"><span>PRE rms</span><span id="vfx-pre-txt">0% (-99.0 dBFS)</span></div>';
+    html += '        <div class="vfx-meter-bg"><div class="vfx-meter-fill" id="vfx-pre-bar"></div></div>';
+    html += '        <div class="vfx-meter-row"><span>POST rms</span><span id="vfx-post-txt">0% (-99.0 dBFS)</span></div>';
+    html += '        <div class="vfx-meter-bg"><div class="vfx-meter-fill" id="vfx-post-bar"></div></div>';
+    html += '        <div class="vfx-meter-row"><span>OUT peak</span><span id="vfx-out-txt">0% (-60.0 dB)</span></div>';
+    html += '        <div class="vfx-meter-bg"><div class="vfx-meter-fill" id="vfx-out-bar"></div></div>';
+    html += '        <div class="vfx-sec-d" id="vfx-mon-status">Monitor: OFF · 85%</div>';
+    html += '      </div>';
+    html += '      <div class="vfx-card" style="margin-top:8px">';
+    html += '        <div class="vfx-sec-t">JUDGE MODE</div>';
+    html += '        <div class="vfx-sec-d">Outgoing only: clean, dense, maximum loudness.</div>';
+    html += '        <div class="vfx-row"><button class="vfx-btn" id="vfx-clean-voice">CLEAN VOICE</button><button class="vfx-btn vfx-purple" id="vfx-arm-judge">ARM JUDGE MODE</button></div>';
+    html += '        <button class="vfx-btn vfx-pink" id="vfx-drown">DROWN MODE — MAX LOUD</button>';
+    html += '        <button class="vfx-btn vfx-pink" id="vfx-crusher">PC CRUSHER — DOMINATE</button>';
+    html += '        <button class="vfx-btn vfx-purple" id="vfx-open-packs">PLUGIN PACKS — VECNA SETS</button>';
+    html += '        <button class="vfx-btn" id="vfx-open-rack">PLUGIN RACK — LIVE EDIT</button>';
+    html += '      </div>';
+    html += '      <div class="vfx-card" style="margin-top:8px">';
+    html += '        <div class="vfx-sec-t">BATTLE PRESETS (1-TAP)</div>';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" id="vfx-bp-clean">Clean</button>';
+    html += '          <button class="vfx-btn vfx-purple" id="vfx-bp-loud">Loud</button>';
+    html += '          <button class="vfx-btn vfx-pink" id="vfx-bp-nuke">Nuke 2400%</button>';
+    html += '          <button class="vfx-btn" id="vfx-bp-custom">Custom (keep)</button>';
+    html += '        </div>';
+    html += '      </div>';
+    html += '    </div>';
+
+    // TAB 2: PANS
+    html += '    <div data-vfx-pane="pans" style="display:none">';
+    html += '      <div class="vfx-card">';
+    html += '        <div class="vfx-sec-t">STEREO PAN &amp; 8D ORBITAL</div>';
+    html += '        <div class="vfx-sl-row"><span>MANUAL PAN (L / R)</span><span id="vfx-pan-out">CENTER</span></div>';
+    html += '        <input id="vfx-pan" type="range" min="-1" max="1" step="0.05" value="0">';
+    html += '        <div class="vfx-sl-row"><span>AUTO-PAN SPEED</span><span id="vfx-panspd-out">1.2x</span></div>';
+    html += '        <input id="vfx-panspd" type="range" min="0.2" max="4" step="0.1" value="1.2">';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" data-vfx-tog="autoPan">AUTO-PAN L/R</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="orbital8d">8D ORBITAL SPIN</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="wider">STEREO WIDER</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="quickHaas">QUICK HAAS 18MS</button>';
+    html += '          <button class="vfx-btn" id="vfx-pan-left">HARD LEFT</button>';
+    html += '          <button class="vfx-btn" id="vfx-pan-right">HARD RIGHT</button>';
+    html += '        </div>';
+    html += '      </div>';
+    html += '    </div>';
+
+    // TAB 3: FX
+    html += '    <div data-vfx-pane="fx" style="display:none">';
+    html += '      <div class="vfx-card">';
+    html += '        <div class="vfx-sec-t">VOICE FX &amp; MODULATION</div>';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" data-vfx-tog="tremolo">TREMOLO CHOP</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="echoFx">ECHO SLAPBACK</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="reverb">ARENA REVERB</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="robotFx">ROBOT COMB</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="radioFx">RADIO / PHONE</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="megaphone">MEGAPHONE</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="subBass">SUB-BASS 808</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="pitchProof">PITCHPROOF</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="studioAir">STUDIO AIR</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="deEsser">DE-ESSER</button>';
+    html += '        </div>';
+    html += '      </div>';
+    html += '    </div>';
+
+    // TAB 4: TOOLS (MP3/Video -> VC, Background Video, Soundboard, Low-End Mode)
+    html += '    <div data-vfx-pane="tools" style="display:none">';
+    html += '      <div class="vfx-card">';
+    html += '        <div class="vfx-sec-t">🎵 MP3 / VIDEO TO VC AUDIO</div>';
+    html += '        <div class="vfx-sec-d" id="vfx-media-name">No file loaded. Upload MP3/WAV/MP4/WebM to play in VC!</div>';
+    html += '        <label class="vfx-file-btn">📂 UPLOAD MP3 / VIDEO FOR VC<input id="vfx-media-file" type="file" accept="audio/*,video/*" style="display:none"></label>';
+    html += '        <div class="vfx-row">';
+    html += '          <button class="vfx-btn vfx-purple" id="vfx-media-play">▶ PLAY IN VC</button>';
+    html += '          <button class="vfx-btn" id="vfx-media-stop">■ STOP</button>';
+    html += '        </div>';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" data-vfx-tog="mediaSolo">SOLO FILE (MUTE MIC)</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="mediaLoop">LOOP MEDIA</button>';
+    html += '        </div>';
+    html += '        <div class="vfx-sl-row"><span>MEDIA VC VOLUME</span><span id="vfx-mvol-out">100%</span></div>';
+    html += '        <input id="vfx-mvol" type="range" min="0" max="3" step="0.1" value="1">';
+    html += '      </div>';
+
+    html += '      <div class="vfx-card" style="margin-top:8px">';
+    html += '        <div class="vfx-sec-t">🎬 LOOPING BACKGROUND VIDEO</div>';
+    html += '        <div class="vfx-sec-d">Plays behind Discord on PC &amp; Phone. Turn OFF anytime.</div>';
+    html += '        <div class="vfx-row">';
+    html += '          <button class="vfx-btn" data-vfx-tog="bgVideoOn" id="vfx-bg-tog">BG VIDEO: OFF</button>';
+    html += '          <button class="vfx-btn" id="vfx-bg-clear">CLEAR VIDEO</button>';
+    html += '        </div>';
+    html += '        <label class="vfx-file-btn">🎥 UPLOAD CUSTOM BG VIDEO (MP4/WEBM)<input id="vfx-bg-file" type="file" accept="video/*" style="display:none"></label>';
+    html += '        <div class="vfx-sl-row"><span>BACKGROUND DIMNESS</span><span id="vfx-bgdim-out">78%</span></div>';
+    html += '        <input id="vfx-bgdim" type="range" min="0.3" max="0.94" step="0.02" value="0.78">';
+    html += '      </div>';
+
+    html += '      <div class="vfx-card" style="margin-top:8px">';
+    html += '        <div class="vfx-sec-t">⚡ SOUNDBOARD &amp; SYSTEM TOOLS</div>';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" data-vfx-sfx="airhorn">AIRHORN</button>';
+    html += '          <button class="vfx-btn" data-vfx-sfx="boom">BASS DROP</button>';
+    html += '          <button class="vfx-btn" data-vfx-sfx="siren">SIREN</button>';
+    html += '          <button class="vfx-btn" data-vfx-sfx="laser">LASER ZAP</button>';
+    html += '          <button class="vfx-btn" data-vfx-sfx="beep">CENSOR BEEP</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="lowEndMode">LOW-END SMOOTH</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="monitor">MIC MONITOR</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="limiter">ANTI-CLIP LIMITER</button>';
+    html += '        </div>';
+    html += '      </div>';
+    html += '    </div>';
+
+    html += '  </div>';
+    html += '</section>';
+
+    root.innerHTML = html;
+    (document.body || document.documentElement).appendChild(root);
+    fxPanelEl = document.getElementById('vecna-fx-panel');
+
+    var fxFab = document.getElementById('vecna-fx-fab');
+    var fxHandle = document.getElementById('vfx-drag-handle');
+    makeDraggable(fxPanelEl, fxHandle, { ignoreButtons: true, w: 348, h: 560, xKey: 'fxPosX', yKey: 'fxPosY' });
+    makeDraggable(fxFab, fxFab, {
+      ignoreButtons: false,
+      w: 50,
+      h: 50,
+      xKey: 'fxFabX',
+      yKey: 'fxFabY',
+      onClick: function () {
+        settings.fxOpen = !settings.fxOpen;
+        saveSettings();
+        updateFxPanel();
+        if (settings.fxOpen) applyFxPanelPosition();
+      }
+    });
+
+    document.getElementById('vfx-close').addEventListener('click', function () {
+      settings.fxOpen = false;
+      saveSettings();
+      updateFxPanel();
+    });
+
+    var tabs = root.querySelectorAll('[data-vfx-tab]');
+    for (var ti = 0; ti < tabs.length; ti++) {
+      tabs[ti].addEventListener('click', function (ev) {
+        settings.fxTab = ev.currentTarget.getAttribute('data-vfx-tab');
+        saveSettings();
+        updateFxPanel();
+      });
+    }
+
+    var togs = root.querySelectorAll('[data-vfx-tog]');
+    for (var gi = 0; gi < togs.length; gi++) {
+      togs[gi].addEventListener('click', function (ev) {
+        var k = ev.currentTarget.getAttribute('data-vfx-tog');
+        settings[k] = !settings[k];
+        if (k === 'mediaLoop') {
+          var mel = ensureVcMediaElement();
+          if (mel) mel.loop = !!settings.mediaLoop;
+        }
+        saveSettings();
+        applyAudioSettings();
+        applyBgVideoState();
+        updatePanel();
+        updateFxPanel();
+      });
+    }
+
+    var sfxs = root.querySelectorAll('[data-vfx-sfx]');
+    for (var si = 0; si < sfxs.length; si++) {
+      sfxs[si].addEventListener('click', function (ev) {
+        playSoundboard(ev.currentTarget.getAttribute('data-vfx-sfx'));
+      });
+    }
+
+    function applyJudgePreset(mode) {
+      settings.judgeMode = (mode === 'judge');
+      settings.drownMode = (mode === 'drown');
+      settings.pcCrusher = (mode === 'crusher');
+      settings.talky = false;
+      settings.limiter = true;
+      if (mode === 'clean') {
+        settings.godmode = false; settings.vecnaOg = false; settings.talky = true;
+        settings.mic = 2.2; settings.makeup = 1.4; settings.clarity = 6.5; settings.bass = 2;
+      } else if (mode === 'judge') {
+        settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.deEsser = true;
+        settings.mic = IS_MOBILE ? 16.0 : 12.0; settings.makeup = 3.2; settings.clarity = 9.5; settings.bass = 6;
+      } else if (mode === 'drown') {
+        settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.bassPunch = true;
+        settings.mic = 24.0; settings.makeup = 4.5; settings.clarity = 10.0; settings.bass = 12;
+      } else if (mode === 'crusher') {
+        settings.godmode = true; settings.vecnaOg = true; settings.subBass = true; settings.clarityEq = true;
+        settings.mic = 24.0; settings.makeup = 4.5; settings.clarity = 11.0; settings.bass = 14;
+      }
+      saveSettings();
+      applyAudioSettings();
       updatePanel();
-    }, { once: true });
-  } else {
+      updateFxPanel();
+    }
+
+    document.getElementById('vfx-clean-voice').addEventListener('click', function () { applyJudgePreset('clean'); });
+    document.getElementById('vfx-arm-judge').addEventListener('click', function () { applyJudgePreset('judge'); });
+    document.getElementById('vfx-drown').addEventListener('click', function () { applyJudgePreset('drown'); });
+    document.getElementById('vfx-crusher').addEventListener('click', function () { applyJudgePreset('crusher'); });
+    document.getElementById('vfx-bp-clean').addEventListener('click', function () { applyJudgePreset('clean'); });
+    document.getElementById('vfx-bp-loud').addEventListener('click', function () { applyJudgePreset('judge'); });
+    document.getElementById('vfx-bp-nuke').addEventListener('click', function () { applyJudgePreset('drown'); });
+    document.getElementById('vfx-bp-custom').addEventListener('click', function () {
+      settings.open = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
+    });
+    document.getElementById('vfx-open-packs').addEventListener('click', function () {
+      settings.open = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
+    });
+    document.getElementById('vfx-open-rack').addEventListener('click', function () {
+      settings.open = true; settings.tuningOpen = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
+    });
+
+    document.getElementById('vfx-pan-left').addEventListener('click', function () {
+      settings.autoPan = false; settings.orbital8d = false; settings.pan = -1.0;
+      saveSettings(); applyAudioSettings(); updateFxPanel();
+    });
+    document.getElementById('vfx-pan-right').addEventListener('click', function () {
+      settings.autoPan = false; settings.orbital8d = false; settings.pan = 1.0;
+      saveSettings(); applyAudioSettings(); updateFxPanel();
+    });
+
+    function bindFxSlider(id, key, min, max, cb) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        settings[key] = clamp(el.value, min, max);
+        saveSettings();
+        if (cb) cb();
+        updateFxPanel();
+      });
+    }
+    bindFxSlider('vfx-pan', 'pan', -1, 1, applyAudioSettings);
+    bindFxSlider('vfx-panspd', 'autoPanSpeed', 0.2, 4, null);
+    bindFxSlider('vfx-mvol', 'mediaVol', 0, 3, applyAudioSettings);
+    bindFxSlider('vfx-bgdim', 'bgVideoDim', 0.3, 0.94, applyBgVideoState);
+
+    var mediaInput = document.getElementById('vfx-media-file');
+    if (mediaInput) {
+      mediaInput.addEventListener('change', function () {
+        var f = mediaInput.files && mediaInput.files[0];
+        if (!f) return;
+        if (__vcMediaUrl) { try { URL.revokeObjectURL(__vcMediaUrl); } catch (e) {} }
+        __vcMediaUrl = URL.createObjectURL(f);
+        var mel = ensureVcMediaElement();
+        if (mel) {
+          mel.src = __vcMediaUrl;
+          mel.loop = !!settings.mediaLoop;
+          mel.play().catch(function () {});
+        }
+        var lbl = document.getElementById('vfx-media-name');
+        if (lbl) lbl.textContent = 'Loaded: ' + f.name;
+        updateFxPanel();
+      });
+    }
+
+    document.getElementById('vfx-media-play').addEventListener('click', function () {
+      var mel = ensureVcMediaElement();
+      if (!mel || !mel.src) return;
+      if (mel.paused) mel.play().catch(function () {}); else mel.pause();
+      updateFxPanel();
+    });
+    document.getElementById('vfx-media-stop').addEventListener('click', function () {
+      var mel = ensureVcMediaElement();
+      if (!mel) return;
+      mel.pause();
+      mel.currentTime = 0;
+      applyAudioSettings();
+      updateFxPanel();
+    });
+
+    var bgInput = document.getElementById('vfx-bg-file');
+    if (bgInput) {
+      bgInput.addEventListener('change', function () {
+        var f = bgInput.files && bgInput.files[0];
+        if (!f) return;
+        if (__bgBlobUrl) { try { URL.revokeObjectURL(__bgBlobUrl); } catch (e) {} }
+        __bgBlobUrl = URL.createObjectURL(f);
+        saveBgVideoBlob(f);
+        settings.bgVideoOn = true;
+        saveSettings();
+        applyBgVideoState();
+        updateFxPanel();
+      });
+    }
+    document.getElementById('vfx-bg-clear').addEventListener('click', clearBgVideo);
+
+    window.addEventListener('resize', function () {
+      applyFxPanelPosition();
+      applyFxFabPosition();
+    });
+
+    applyFxPanelPosition();
+    applyFxFabPosition();
+    updateFxPanel();
+  }
+
+  function updateFxPanel() {
+    if (!fxPanelEl) fxPanelEl = document.getElementById('vecna-fx-panel');
+    if (!fxPanelEl) return;
+    fxPanelEl.classList.toggle('vfx-open', !!settings.fxOpen);
+
+    var curTab = settings.fxTab || 'loud';
+    var tabs = fxPanelEl.querySelectorAll('[data-vfx-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].classList.toggle('vfx-active', tabs[i].getAttribute('data-vfx-tab') === curTab);
+    }
+    var panes = fxPanelEl.querySelectorAll('[data-vfx-pane]');
+    for (var p = 0; p < panes.length; p++) {
+      panes[p].style.display = panes[p].getAttribute('data-vfx-pane') === curTab ? 'block' : 'none';
+    }
+
+    var togs = fxPanelEl.querySelectorAll('[data-vfx-tog]');
+    for (var g = 0; g < togs.length; g++) {
+      var k = togs[g].getAttribute('data-vfx-tog');
+      togs[g].classList.toggle('vfx-on', !!settings[k]);
+    }
+    var bgBtn = document.getElementById('vfx-bg-tog');
+    if (bgBtn) bgBtn.textContent = settings.bgVideoOn ? 'BG VIDEO: ON' : 'BG VIDEO: OFF';
+
+    var mel = document.getElementById('vecna-vc-media');
+    var playBtn = document.getElementById('vfx-media-play');
+    if (playBtn) playBtn.textContent = (mel && !mel.paused) ? '⏸ PAUSE VC' : '▶ PLAY IN VC';
+
+    var monTxt = document.getElementById('vfx-mon-status');
+    if (monTxt) {
+      var monOn = !!settings.monitor || !!window.__vecnaPreviewActive;
+      monTxt.textContent = 'Monitor: ' + (monOn ? 'ON' : 'OFF') + ' · ' + pct(settings.mediaVol);
+    }
+
+    var panOut = document.getElementById('vfx-pan-out');
+    if (panOut) {
+      var pv = Math.round(Number(settings.pan || 0) * 100);
+      panOut.textContent = pv === 0 ? 'CENTER' : (pv < 0 ? Math.abs(pv) + '% L' : pv + '% R');
+    }
+    var pspdOut = document.getElementById('vfx-panspd-out');
+    if (pspdOut) pspdOut.textContent = Number(settings.autoPanSpeed || 1.2).toFixed(1) + 'x';
+    var mvolOut = document.getElementById('vfx-mvol-out');
+    if (mvolOut) mvolOut.textContent = pct(settings.mediaVol);
+    var bgdimOut = document.getElementById('vfx-bgdim-out');
+    if (bgdimOut) bgdimOut.textContent = pct(settings.bgVideoDim);
+  }
+
+  function bootAllUi() {
+    initBgVideo();
     buildPanel();
     updatePanel();
+    buildFxPanel();
+    updateFxPanel();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootAllUi, { once: true });
+  } else {
+    bootAllUi();
   }
 
   setTimeout(function () {
-    buildPanel();
-    updatePanel();
+    bootAllUi();
     applyAudioSettings();
   }, 1200);
 })();
