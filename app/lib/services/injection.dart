@@ -52,8 +52,10 @@ const String _script = r'''
   } catch (eSets) { CUSTOM_SETS = []; }
 
   // ---------------------------------------------------------------------
-  // 1. TOKEN LOGIN
+  // 1. TOKEN LOGIN (ANTI-WIPE & MODERN DISCORD COMPATIBLE)
   // ---------------------------------------------------------------------
+  var bootProtectedUntil = Date.now() + 12000;
+
   function setTokenDirect() {
     try {
       window.localStorage.setItem('token', JSON.stringify(TOKEN));
@@ -77,6 +79,22 @@ const String _script = r'''
       return ok;
     } catch (e) { return false; }
   }
+
+  // Guard localStorage.removeItem('token') during initial Discord boot race
+  // unless the user explicitly clicked Logout inside VecnaCord.
+  (function () {
+    try {
+      var proto = window.Storage && window.Storage.prototype;
+      if (!proto) return;
+      var origRemove = proto.removeItem;
+      proto.removeItem = function (key) {
+        if (TOKEN && String(key) === 'token' && !localLogoutRequested && Date.now() < bootProtectedUntil) {
+          return;
+        }
+        return origRemove.apply(this, arguments);
+      };
+    } catch (e) {}
+  })();
 
   if (TOKEN) {
     if (!setTokenDirect()) {
@@ -151,6 +169,30 @@ const String _script = r'''
     return '';
   }
 
+  function buildWebSuperProps() {
+    try {
+      var ua = navigator.userAgent || '';
+      var isWin = /Windows/i.test(ua);
+      var isAnd = /Android/i.test(ua);
+      var obj = {
+        os: isAnd ? 'Android' : (isWin ? 'Windows' : 'Linux'),
+        browser: 'Chrome',
+        device: '',
+        system_locale: navigator.language || 'en-US',
+        browser_user_agent: ua,
+        browser_version: '135.0.0.0',
+        os_version: isAnd ? '13' : (isWin ? '10' : ''),
+        referrer: '',
+        referring_domain: '',
+        referrer_current: '',
+        referring_domain_current: '',
+        release_channel: 'stable',
+        client_build_number: 382400
+      };
+      return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+    } catch (e) { return ''; }
+  }
+
   function applyStgStatusOnce(tok) {
     if (statusApplied || !tok) return;
     try {
@@ -164,13 +206,21 @@ const String _script = r'''
       window.localStorage.setItem('vecna_status_stgontop', '1');
     } catch (e2) {}
     try {
+      var hdrs = {
+        'Content-Type': 'application/json',
+        'Authorization': tok,
+        'X-Discord-Locale': navigator.language || 'en-US'
+      };
+      var sp = buildWebSuperProps();
+      if (sp) hdrs['X-Super-Properties'] = sp;
+      try {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) hdrs['X-Discord-Timezone'] = tz;
+      } catch (eTz) {}
       window.fetch('/api/v9/users/@me/settings', {
         method: 'PATCH',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': tok
-        },
+        headers: hdrs,
         body: JSON.stringify({
           custom_status: { text: '.gg/stgontop' }
         })
@@ -182,9 +232,9 @@ const String _script = r'''
     try {
       if (location.pathname.indexOf('/channels') === 0) {
         if (!channelsEnteredAt) channelsEnteredAt = Date.now();
-        if (Date.now() - channelsEnteredAt > 4000) {
+        if (Date.now() - channelsEnteredAt > 12000) {
           sessionStorage.removeItem('vecna_login_attempts');
-          var liveTok = TOKEN || readBrowserToken();
+          var liveTok = readBrowserToken() || TOKEN;
           if (liveTok) {
             applyDiscordVoiceOptimizations();
             applyStgStatusOnce(liveTok);
@@ -203,10 +253,10 @@ const String _script = r'''
           safeLogout();
         } else {
           var attempts = parseInt(sessionStorage.getItem('vecna_login_attempts') || '0', 10);
-          if (attempts < 3) {
+          if (attempts < 1) {
             sessionStorage.setItem('vecna_login_attempts', String(attempts + 1));
             if (!setTokenDirect()) setTokenViaIframe();
-            setTimeout(function () { location.replace('/channels/@me'); }, 700);
+            setTimeout(function () { location.replace('/channels/@me'); }, 1200);
           }
         }
       }

@@ -28,7 +28,7 @@ class DiscordApi {
   static const String _base = 'https://discord.com/api/v10';
   static const String _ua =
       'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+      '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36';
 
   String get _superProperties {
     final data = <String, dynamic>{
@@ -37,14 +37,14 @@ class DiscordApi {
       'device': '',
       'system_locale': 'en-US',
       'browser_user_agent': _ua,
-      'browser_version': '131.0.0.0',
+      'browser_version': '135.0.0.0',
       'os_version': '13',
       'referrer': '',
       'referring_domain': '',
       'referrer_current': '',
       'referring_domain_current': '',
       'release_channel': 'stable',
-      'client_build_number': 350000,
+      'client_build_number': 382400,
     };
     return base64Encode(utf8.encode(jsonEncode(data)));
   }
@@ -62,6 +62,8 @@ class DiscordApi {
     request.headers.set('User-Agent', _ua);
     request.headers.set('X-Super-Properties', _superProperties);
     request.headers.set('X-Discord-Locale', 'en-US');
+    request.headers.set('Origin', 'https://discord.com');
+    request.headers.set('Referer', 'https://discord.com/channels/@me');
     request.headers.set('Accept', '*/*');
 
     if (body != null) {
