@@ -5,6 +5,7 @@ import '../services/custom_sets_store.dart';
 import '../services/discord_api.dart';
 import '../theme.dart';
 import 'set_added_animation.dart';
+import 'set_editor_live_preview.dart';
 
 class UpgradeSetsScreen extends StatefulWidget {
   const UpgradeSetsScreen({
@@ -478,6 +479,42 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
   late bool _pitchProof = widget.existing?.pitchProof ?? false;
   late bool _reverb = widget.existing?.reverb ?? false;
   late bool _limiter = widget.existing?.limiter ?? true;
+  late final Map<String, dynamic> _extra = Map<String, dynamic>.from(
+    widget.existing?.extra ?? const <String, dynamic>{},
+  );
+  String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    for (final opt in kStudioDspOptions) {
+      _extra.putIfAbsent(opt.key, () => opt.isBool ? opt.defaultBool : opt.defaultVal);
+    }
+  }
+
+  Map<String, dynamic> _currentPreviewParams() => <String, dynamic>{
+        'mic': _mic,
+        'makeup': _makeup,
+        'bass': _bass,
+        'clarity': _clarity,
+        'gateDb': _gateDb,
+        'out': _out,
+        'vecnaOg': _vecnaOg,
+        'godmode': _godmode,
+        'clarityEq': _clarityEq,
+        'noiseGate': _noiseGate,
+        'deEsser': _deEsser,
+        'studioAir': _studioAir,
+        'wider': _wider,
+        'quickHaas': _quickHaas,
+        'bassPunch': _bassPunch,
+        'subBass': _subBass,
+        'megaphone': _megaphone,
+        'pitchProof': _pitchProof,
+        'reverb': _reverb,
+        'limiter': _limiter,
+        ..._extra,
+      };
 
   @override
   void dispose() {
@@ -512,6 +549,7 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
       reverb: _reverb,
       limiter: _limiter,
       isSpecial: widget.existing?.isSpecial ?? false,
+      extra: _extra,
     );
     Navigator.of(context).pop(set);
   }
@@ -543,18 +581,20 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
         children: [
+          LiveSetPreviewBar(params: _currentPreviewParams()),
+          const SizedBox(height: 14),
           TextField(
             controller: _name,
             decoration: const InputDecoration(
               labelText: 'Set Name',
-              hintText: 'e.g. BRUTAL CLEAR 2400%',
+              hintText: 'e.g. BRUTAL CLEAR 3600%',
             ),
           ),
           const SizedBox(height: 16),
-          _slider('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 24.0,
+          _slider('MIC GAIN BOOST', '${(_mic * 100).round()}%', _mic, 0.5, 36.0,
               (v) => setState(() => _mic = v)),
           _slider('RMS MAXIMIZER DRIVE', '${(_makeup * 100).round()}%', _makeup,
-              1.0, 4.5, (v) => setState(() => _makeup = v)),
+              1.0, 6.0, (v) => setState(() => _makeup = v)),
           _slider('BASS PUNCH', '${_bass >= 0 ? '+' : ''}${_bass.round()} dB',
               _bass, -6.0, 16.0, (v) => setState(() => _bass = v)),
           _slider('VOCAL CLARITY', '+${_clarity.toStringAsFixed(1)} dB',
@@ -590,6 +630,27 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
           _toggle('MEGAPHONE', _megaphone, (v) => setState(() => _megaphone = v)),
           _toggle('SAFETY LIMITER', _limiter, (v) => setState(() => _limiter = v)),
           const SizedBox(height: 18),
+          Text(
+            'PRO STUDIO DSP RACK (${kStudioDspOptions.length} OPTIONS)',
+            style: const TextStyle(
+              color: Color(0xFFFF4D6D),
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search_rounded, size: 18),
+              hintText: 'Search 130+ EQ, Compressor, Gate, Reverb options...',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ..._buildGroupedDspOptions(),
+          const SizedBox(height: 18),
           FilledButton(
             onPressed: _save,
             style: FilledButton.styleFrom(
@@ -600,6 +661,60 @@ class _SetEditorScreenState extends State<_SetEditorScreen> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildGroupedDspOptions() {
+    final grouped = <String, List<DspOptionSpec>>{};
+    for (final opt in kStudioDspOptions) {
+      if (_search.isNotEmpty &&
+          !opt.label.toLowerCase().contains(_search) &&
+          !opt.category.toLowerCase().contains(_search)) {
+        continue;
+      }
+      grouped.putIfAbsent(opt.category, () => <DspOptionSpec>[]).add(opt);
+    }
+    return grouped.entries.map((entry) {
+      return Card(
+        color: vecnaSurface,
+        margin: const EdgeInsets.only(bottom: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: ExpansionTile(
+          initiallyExpanded: _search.isNotEmpty,
+          title: Text(
+            '${entry.key} (${entry.value.length})',
+            style: const TextStyle(
+              color: vecnaText,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          children: entry.value.map((opt) {
+            if (opt.isBool) {
+              final cur = _extra[opt.key] is bool
+                  ? _extra[opt.key] as bool
+                  : opt.defaultBool;
+              return _toggle(opt.label, cur, (v) => setState(() => _extra[opt.key] = v));
+            }
+            final cur = (_extra[opt.key] is num
+                    ? (_extra[opt.key] as num).toDouble()
+                    : opt.defaultVal)
+                .clamp(opt.min, opt.max);
+            final valStr = opt.unit == '%' || opt.unit == 'Hz' || opt.unit == 'ms'
+                ? '${cur.round()} ${opt.unit}'
+                : '${cur.toStringAsFixed(1)} ${opt.unit}';
+            return _slider(
+              opt.label,
+              valStr,
+              cur,
+              opt.min,
+              opt.max,
+              (v) => setState(() => _extra[opt.key] = v),
+            );
+          }).toList(),
+        ),
+      );
+    }).toList();
   }
 
   Widget _slider(

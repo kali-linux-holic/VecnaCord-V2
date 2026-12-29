@@ -29,6 +29,7 @@ class CustomSet {
     this.reverb = false,
     this.limiter = true,
     this.isSpecial = false,
+    this.extra = const <String, dynamic>{},
   });
 
   final String id;
@@ -55,6 +56,7 @@ class CustomSet {
   final bool reverb;
   final bool limiter;
   final bool isSpecial;
+  final Map<String, dynamic> extra;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -81,6 +83,7 @@ class CustomSet {
         'reverb': reverb,
         'limiter': limiter,
         if (isSpecial) 'special': true,
+        if (extra.isNotEmpty) 'extra': extra,
       };
 
   static CustomSet fromJson(Map<String, dynamic> json, {String? overrideId}) {
@@ -112,8 +115,8 @@ class CustomSet {
               : DateTime.now().microsecondsSinceEpoch.toString()),
       name: rawName.isEmpty ? 'CUSTOM SET' : rawName,
       author: rawAuthor.isEmpty ? 'You' : rawAuthor,
-      mic: numOr('mic', 8.0, 0.5, 24.0),
-      makeup: numOr('makeup', 2.4, 1.0, 4.5),
+      mic: numOr('mic', 11.0, 0.5, 36.0),
+      makeup: numOr('makeup', 3.0, 1.0, 6.0),
       bass: numOr('bass', 6.0, -6.0, 16.0),
       clarity: numOr('clarity', 8.0, 0.0, 12.0),
       gateDb: numOr('gateDb', -50.0, -65.0, -22.0),
@@ -133,6 +136,9 @@ class CustomSet {
       reverb: boolOr('reverb', false),
       limiter: boolOr('limiter', true),
       isSpecial: isSpec,
+      extra: json['extra'] is Map
+          ? Map<String, dynamic>.from(json['extra'] as Map)
+          : const <String, dynamic>{},
     );
   }
 

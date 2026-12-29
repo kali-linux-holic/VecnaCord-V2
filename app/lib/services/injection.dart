@@ -127,7 +127,7 @@ const String _script = r'''
       def.automaticGainControl = false;
       def.noiseSuppression = false;
       def.noiseCancellation = false;
-      def.echoCancellation = false;
+      def.echoCancellation = true;
       def.inputVolume = 100;
       def.vadAutoThreshold = false;
       def.vadThreshold = -72;
@@ -363,16 +363,20 @@ const String _script = r'''
   var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
   var SETTINGS_KEY = 'vecna_loud_settings_v4';
   var DEFAULTS = {
-    mic: IS_MOBILE ? 10.0 : 7.5, // 0.5 .. 24.0 (50% .. 2400%)
-    makeup: IS_MOBILE ? 2.8 : 2.2, // 1.0 .. 4.5 post-comp RMS drive
-    bass: 4,             // -6 .. 16 dB (smooth body)
-    clarity: 7.5,        // 0 .. 12 dB vocal presence
+    mic: IS_MOBILE ? 14.0 : 11.0, // 0.5 .. 36.0 (50% .. 3600%)
+    makeup: IS_MOBILE ? 3.5 : 3.0, // 1.0 .. 6.0 post-comp RMS drive
+    bass: 5,             // -6 .. 16 dB (smooth body)
+    clarity: 8.5,        // 0 .. 12 dB vocal presence
     out: 2.5,            // 1.0 .. 5.0 (100% .. 500% incoming VC)
     gateDb: -46,         // -65 .. -22 dB (smooth noise reduction)
-    // 16 toggleable modules
+    // 4-Category Modules (1v1, Loud Test, Death, Ultra Loud)
     vecnaOg: true,
+    loudTest: false,
+    deathMode: false,
     godmode: true,
+    ultraLoud: true,
     clarityEq: true,
+    antiEcho: true,
     noiseGate: true,
     deEsser: true,
     subBass: false,
@@ -382,6 +386,7 @@ const String _script = r'''
     quickHaas: false,
     bassPunch: true,
     pitchProof: false,
+    reverbRoom: false,
     reverb: false,
     talky: false,
     limiter: true,
@@ -553,10 +558,11 @@ const String _script = r'''
   }
 
   function effectiveMicGain() {
-    var base = clamp(settings.mic, 0.5, 24.0);
-    if (settings.godmode) return clamp(Math.max(base, 12.0), 0.5, 24.0);
+    var base = clamp(settings.mic, 0.5, 36.0);
+    if (settings.deathMode || settings.ultraLoud) return clamp(Math.max(base, 22.0), 0.5, 36.0);
+    if (settings.godmode || settings.loudTest) return clamp(Math.max(base, 15.0), 0.5, 36.0);
     if (settings.vecnaOg) return base;
-    if (settings.talky) return clamp(Math.min(base, 3.2), 0.5, 24.0);
+    if (settings.talky) return clamp(Math.min(base, 3.2), 0.5, 36.0);
     return 1.0;
   }
 
@@ -568,12 +574,12 @@ const String _script = r'''
     var clarityOn = !!settings.clarityEq || !!settings.vecnaOg || !!settings.talky;
     var clarityBoost = clarityOn ? clamp(settings.clarity, 0, 12) : 0;
     var bassVal = settings.bassPunch ? clamp(settings.bass, -6, 16) : 0;
-    if (settings.subBass) bassVal = clamp(bassVal + 5, -6, 18);
+    if (settings.subBass || settings.deathMode) bassVal = clamp(bassVal + 6, -6, 18);
     var micVal = effectiveMicGain();
-    var compOn = !!settings.vecnaOg || !!settings.godmode || !!settings.talky;
-    var makeupVal = settings.godmode
-        ? clamp(settings.makeup, 1.0, 4.5)
-        : (settings.vecnaOg ? clamp(Math.min(settings.makeup, 2.4), 1.0, 4.5) : 1.0);
+    var compOn = !!settings.vecnaOg || !!settings.godmode || !!settings.ultraLoud || !!settings.deathMode || !!settings.loudTest || !!settings.talky;
+    var makeupVal = (settings.deathMode || settings.ultraLoud || settings.godmode)
+        ? clamp(settings.makeup, 1.0, 6.0)
+        : (settings.vecnaOg ? clamp(Math.min(settings.makeup, 3.0), 1.0, 6.0) : 1.0);
 
     if (audio.mobilePre) {
       audio.mobilePre.gain.setTargetAtTime(IS_MOBILE ? 2.0 : 1.0, now, 0.02);
@@ -620,29 +626,30 @@ const String _script = r'''
       audio.mediaGain.gain.setTargetAtTime(clamp(settings.mediaVol, 0, 3.0), now, 0.02);
     }
     if (audio.shaper) {
-      // Equalizer APO smooth analog warmth (zero harsh fuzz/crackle)
-      var drive = settings.godmode ? 0.85 : (settings.vecnaOg ? 0.55 : 0);
+      var drive = (settings.deathMode || settings.ultraLoud) ? 3.8 : ((settings.godmode || settings.loudTest) ? 2.2 : (settings.vecnaOg ? 1.2 : 0));
       audio.shaper.curve = makeSaturationCurve(drive);
     }
     if (audio.comp) {
       audio.comp.threshold.setTargetAtTime(
-        settings.godmode ? -22 : (compOn ? -19 : 0),
+        (settings.deathMode || settings.ultraLoud || settings.godmode) ? -32 : (compOn ? -24 : 0),
         now,
         0.02
       );
       audio.comp.ratio.setTargetAtTime(
-        settings.godmode ? 6 : (compOn ? 4.5 : 1),
+        (settings.deathMode || settings.ultraLoud || settings.godmode) ? 12 : (compOn ? 7 : 1),
         now,
         0.02
       );
-      audio.comp.knee.setTargetAtTime(compOn ? 14 : 0, now, 0.02);
+      audio.comp.knee.setTargetAtTime(compOn ? 10 : 0, now, 0.02);
     }
     if (audio.makeupGain) {
       audio.makeupGain.gain.setTargetAtTime(makeupVal, now, 0.02);
     }
     if (audio.reverbWet && audio.reverbFb) {
-      audio.reverbWet.gain.setTargetAtTime(settings.reverb ? 0.22 : 0.0, now, 0.02);
-      audio.reverbFb.gain.setTargetAtTime(settings.reverb ? 0.15 : 0.0, now, 0.02);
+      var revWet = settings.reverb ? 0.40 : (settings.reverbRoom ? 0.24 : 0.0);
+      var revFb = settings.reverb ? 0.28 : (settings.reverbRoom ? 0.16 : 0.0);
+      audio.reverbWet.gain.setTargetAtTime(revWet, now, 0.02);
+      audio.reverbFb.gain.setTargetAtTime(revFb, now, 0.02);
     }
     if (audio.echoWet && audio.echoFb) {
       var echoOn = !!settings.echoFx;
@@ -770,7 +777,7 @@ const String _script = r'''
     comp.release.value = 0.14;
 
     var makeupGain = ctx.createGain();
-    makeupGain.gain.value = clamp(settings.makeup, 1.0, 4.5);
+    makeupGain.gain.value = clamp(settings.makeup, 1.0, 6.0);
 
     var shaper = ctx.createWaveShaper();
     shaper.oversample = '4x';
@@ -1081,16 +1088,17 @@ const String _script = r'''
     var cloned = {};
     for (var k in constraints) cloned[k] = constraints[k];
     var a = constraints.audio;
+    var aec = settings.antiEcho !== false;
     if (a === true) {
       cloned.audio = {
-        echoCancellation: false,
+        echoCancellation: aec,
         noiseSuppression: false,
         autoGainControl: false
       };
     } else if (typeof a === 'object') {
       var audioCopy = {};
       for (var ak in a) audioCopy[ak] = a[ak];
-      audioCopy.echoCancellation = false;
+      audioCopy.echoCancellation = aec;
       audioCopy.noiseSuppression = false;
       audioCopy.autoGainControl = false;
       cloned.audio = audioCopy;
@@ -1241,17 +1249,42 @@ const String _script = r'''
   // ---------------------------------------------------------------------
   var MODULES = [
     {
-      section: '✦ 1V1 / PURE LOUD & CLARITY',
-      sub: 'minimal OP studio voice chain (zero echo)',
+      section: '✦ 1 / 1V1 CATEGORY',
+      sub: 'crystal clear 1v1 dominance + anti-echo',
       items: [
-        { key: 'vecnaOg', name: 'VECNA OG', tag: '[PURE LOUD]', desc: 'clean broadcast compression + punch' },
-        { key: 'godmode', name: 'GODMODE 2400%', tag: '[MAX PURE]', desc: '2400% clean preamp + RMS maximizer' },
-        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[CRYSTAL]', desc: '120Hz cut, -4.5dB mud, +5.2kHz bite' },
-        { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'mutes room hiss between words' },
-        { key: 'deEsser', name: 'DE-ESSER', tag: '[HARSH GUARD]', desc: 'tames sharp S/T hiss at max gain' },
-        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[CHEST]', desc: 'deep clean vocal weight' },
-        { key: 'limiter', name: 'SAFETY LIMITER', tag: '[ANTI-CLIP]', desc: 'stops crackling at max gain' },
+        { key: 'vecnaOg', name: '1V1 PURE LOUD', tag: '[1V1 PRESET]', desc: 'loud + clear broadcast voice' },
+        { key: 'clarityEq', name: 'VOICE CLARITY EQ', tag: '[APO EQ]', desc: '100Hz cut, -3.5dB mud, +2.6kHz crisp' },
+        { key: 'antiEcho', name: 'ANTI-ECHO (AEC)', tag: '[NO FEEDBACK]', desc: 'stops voice repeating / speaker echo' },
+        { key: 'noiseGate', name: 'NOISE GATE', tag: '[SILENCE GUARD]', desc: 'cuts room/fan noise smoothly' },
+        { key: 'deEsser', name: 'DE-ESSER', tag: '[HARSH GUARD]', desc: 'tames sharp S/T hiss at max gain' }
+      ]
+    },
+    {
+      section: '✦ 2 / LOUD TEST CATEGORY',
+      sub: 'reverb · studio test · incoming vc boost',
+      items: [
+        { key: 'loudTest', name: 'LOUD TEST MAX', tag: '[TEST PRESET]', desc: 'high-output clean loud test mode' },
+        { key: 'reverbRoom', name: 'REVERB ROOM', tag: '[SOFT REVERB]', desc: 'smooth studio room depth' },
+        { key: 'reverb', name: 'REVERB ARENA', tag: '[EPIC REVERB]', desc: 'wide arena reverb without loop' },
         { key: 'remoteBoost', name: 'VC VOICE BOOST', tag: '[REMOTE GAIN]', desc: 'boosts incoming VC up to 500%' }
+      ]
+    },
+    {
+      section: '✦ 3 / DEATH CATEGORY',
+      sub: 'heavy 3600% sub-bass & pressure',
+      items: [
+        { key: 'deathMode', name: 'DEATH 3600%', tag: '[DEATH MODE]', desc: '3600% heavy pressure + drive' },
+        { key: 'subBass', name: 'SUB-BASS 808', tag: '[+6DB SUB]', desc: 'deep heavy chest sub-bass' },
+        { key: 'bassPunch', name: 'BASS PUNCH', tag: '[LOW SHELF]', desc: 'heavy vocal punch' }
+      ]
+    },
+    {
+      section: '✦ 4 / ULTRA LOUD CATEGORY',
+      sub: 'maximum 3600% preamp + 600% rms drive',
+      items: [
+        { key: 'ultraLoud', name: 'ULTRA LOUD 3600%', tag: '[ULTRA MAX]', desc: '3600% preamp + 600% RMS drive' },
+        { key: 'godmode', name: 'GODMODE MAXIMIZER', tag: '[2400%+]', desc: 'extreme loudness + density' },
+        { key: 'limiter', name: 'SAFETY LIMITER', tag: '[ANTI-CLIP]', desc: 'stops crackling at ultra loud' }
       ]
     }
   ];
@@ -1476,10 +1509,10 @@ const String _script = r'''
     var bodyHtml = '';
     bodyHtml += '<button class="vc-tuning-toggle" id="vc-tuning-btn"><span>⚙ FINE-TUNE GAIN / DRIVE / EQ</span><span id="vc-tuning-arrow">▼</span></button>';
     bodyHtml += '<div class="vc-tuning-box" id="vc-tuning-box">';
-    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">600%</output></div>';
-    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="24" step="0.25" value="10">';
-    bodyHtml += '  <div class="vc-slider-row"><span>RMS MAXIMIZER DRIVE</span><output id="vc-makeup-out">200%</output></div>';
-    bodyHtml += '  <input id="vc-makeup" type="range" min="1" max="4.5" step="0.1" value="2.8">';
+    bodyHtml += '  <div class="vc-slider-row"><span>MIC GAIN BOOST</span><output id="vc-mic-out">1100%</output></div>';
+    bodyHtml += '  <input id="vc-mic" type="range" min="0.5" max="36" step="0.5" value="11">';
+    bodyHtml += '  <div class="vc-slider-row"><span>RMS MAXIMIZER DRIVE</span><output id="vc-makeup-out">300%</output></div>';
+    bodyHtml += '  <input id="vc-makeup" type="range" min="1" max="6" step="0.1" value="3">';
     bodyHtml += '  <div class="vc-slider-row"><span>BASS PUNCH</span><output id="vc-bass-out">+6 dB</output></div>';
     bodyHtml += '  <input id="vc-bass" type="range" min="-6" max="16" step="1" value="6">';
     bodyHtml += '  <div class="vc-slider-row"><span>VOCAL CLARITY</span><output id="vc-clarity-out">+7.0 dB</output></div>';
@@ -1613,11 +1646,11 @@ const String _script = r'''
       settings.limiter = true;
       settings.remoteBoost = true;
       settings.talky = false;
-      settings.mic = IS_MOBILE ? 18.0 : 14.0;
-      settings.makeup = IS_MOBILE ? 3.8 : 3.2;
+      settings.mic = IS_MOBILE ? 32.0 : 28.0;
+      settings.makeup = IS_MOBILE ? 5.5 : 4.8;
       settings.bass = 8;
-      settings.clarity = 10.0;
-      settings.out = 4.0;
+      settings.clarity = 10.5;
+      settings.out = 4.2;
       settings.studioAir = true;
       settings.deEsser = true;
       saveSettings();
@@ -1638,8 +1671,8 @@ const String _script = r'''
           var cs = CUSTOM_SETS[j];
           if (String(cs.id || ('cs_' + j)) !== cid) continue;
           settings.activeCustomSetId = cid;
-          if (cs.mic !== undefined) settings.mic = clamp(cs.mic, 0.5, 24);
-          if (cs.makeup !== undefined) settings.makeup = clamp(cs.makeup, 1, 4.5);
+          if (cs.mic !== undefined) settings.mic = clamp(cs.mic, 0.5, 36);
+          if (cs.makeup !== undefined) settings.makeup = clamp(cs.makeup, 1, 6);
           if (cs.bass !== undefined) settings.bass = clamp(cs.bass, -6, 16);
           if (cs.clarity !== undefined) settings.clarity = clamp(cs.clarity, 0, 12);
           if (cs.gateDb !== undefined) settings.gateDb = clamp(cs.gateDb, -65, -22);
@@ -1701,8 +1734,8 @@ const String _script = r'''
         updatePanel();
       });
     }
-    bindSlider('vc-mic', 'mic', 0.5, 24);
-    bindSlider('vc-makeup', 'makeup', 1, 4.5);
+    bindSlider('vc-mic', 'mic', 0.5, 36);
+    bindSlider('vc-makeup', 'makeup', 1, 6);
     bindSlider('vc-bass', 'bass', -6, 16);
     bindSlider('vc-clarity', 'clarity', 0, 12);
     bindSlider('vc-gate', 'gateDb', -65, -22);
@@ -1766,7 +1799,7 @@ const String _script = r'''
     if (tArrow) tArrow.textContent = settings.tuningOpen ? '▲' : '▼';
 
     var countEl = document.getElementById('vc-active-count');
-    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 8 ACTIVE ]';
+    if (countEl) countEl.textContent = '[ ' + activeModuleCount() + ' / 15 ACTIVE ]';
 
     var engEl = document.getElementById('vc-engine-status');
     if (engEl) {
@@ -2207,11 +2240,11 @@ const String _script = r'''
     html += '        <div class="vfx-sec-d" id="vfx-mon-status">Preview: OFF · Media Vol: 100%</div>';
     html += '      </div>';
     html += '      <div class="vfx-card" style="margin-top:8px">';
-    html += '        <div class="vfx-sec-t">PURE LOUD PRESETS (ZERO ECHO)</div>';
-    html += '        <div class="vfx-sec-d">Crystal-clear high-output voice without crackle or feedback.</div>';
-    html += '        <div class="vfx-row"><button class="vfx-btn" id="vfx-clean-voice">CLEAN TALK</button><button class="vfx-btn vfx-purple" id="vfx-arm-judge">1V1 PURE LOUD</button></div>';
-    html += '        <button class="vfx-btn vfx-pink" id="vfx-drown">1V1 MAX DOMINATE 2400%</button>';
-    html += '        <button class="vfx-btn vfx-pink" id="vfx-crusher">LOUD TEST — MAX CLARITY</button>';
+    html += '        <div class="vfx-sec-t">4 LOUD CATEGORIES (1-TAP)</div>';
+    html += '        <div class="vfx-sec-d">Zero-echo crystal clear loudness + Reverb options.</div>';
+    html += '        <div class="vfx-row"><button class="vfx-btn vfx-purple" id="vfx-arm-judge">1. 1V1 CATEGORY</button><button class="vfx-btn vfx-purple" id="vfx-crusher">2. LOUD TEST</button></div>';
+    html += '        <div class="vfx-row"><button class="vfx-btn vfx-pink" id="vfx-drown">3. DEATH 3600%</button><button class="vfx-btn vfx-pink" id="vfx-ultra">4. ULTRA LOUD</button></div>';
+    html += '        <div class="vfx-row"><button class="vfx-btn" id="vfx-clean-voice">CLEAN TALK</button><button class="vfx-btn" data-vfx-tog="reverbRoom">REVERB ROOM</button><button class="vfx-btn" data-vfx-tog="reverb">REVERB ARENA</button></div>';
     html += '        <button class="vfx-btn vfx-purple" id="vfx-open-packs">OPEN MY SAVED SETS</button>';
     html += '        <button class="vfx-btn" id="vfx-open-rack">FINE-TUNE GAIN / EQ</button>';
     html += '      </div>';
@@ -2265,6 +2298,20 @@ const String _script = r'''
     html += '        <div class="vfx-sl-row"><span>DARKNESS OVERLAY</span><span id="vfx-bgdim-out">45%</span></div>';
     html += '        <input id="vfx-bgdim" type="range" min="0.15" max="0.85" step="0.05" value="0.45">';
     html += '        <button class="vfx-btn" data-vfx-tog="lowEndMode">LOW-END SMOOTH MODE</button>';
+    html += '      </div>';
+
+    html += '      <div class="vfx-card" style="margin-top:8px">';
+    html += '        <div class="vfx-sec-t">🛠 STUDIO TOOLS (100% WORKING)</div>';
+    html += '        <div class="vfx-grid">';
+    html += '          <button class="vfx-btn" data-vfx-tog="antiEcho">ANTI-ECHO (AEC)</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="reverbRoom">REVERB ROOM</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="reverb">REVERB ARENA</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="quickHaas">QUICK HAAS 18MS</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="pitchProof">PITCHPROOF</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="studioAir">STUDIO AIR</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="subBass">SUB-BASS 808</button>';
+    html += '          <button class="vfx-btn" data-vfx-tog="noiseGate">NOISE GATE</button>';
+    html += '        </div>';
     html += '      </div>';
     html += '    </div>';
 
@@ -2332,23 +2379,27 @@ const String _script = r'''
     }
 
     function applyJudgePreset(mode) {
-      settings.judgeMode = (mode === 'judge');
-      settings.drownMode = (mode === 'drown');
-      settings.pcCrusher = (mode === 'crusher');
+      settings.loudTest = (mode === 'crusher');
+      settings.deathMode = (mode === 'drown');
+      settings.ultraLoud = (mode === 'ultra');
       settings.talky = false;
       settings.limiter = true;
+      settings.antiEcho = true;
       if (mode === 'clean') {
         settings.godmode = false; settings.vecnaOg = false; settings.talky = true;
-        settings.mic = 2.2; settings.makeup = 1.4; settings.clarity = 6.5; settings.bass = 2;
+        settings.mic = 2.5; settings.makeup = 1.5; settings.clarity = 6.5; settings.bass = 2;
       } else if (mode === 'judge') {
         settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.deEsser = true;
-        settings.mic = IS_MOBILE ? 16.0 : 12.0; settings.makeup = 3.2; settings.clarity = 9.5; settings.bass = 6;
-      } else if (mode === 'drown') {
-        settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.bassPunch = true;
-        settings.mic = 24.0; settings.makeup = 4.5; settings.clarity = 10.0; settings.bass = 12;
+        settings.mic = IS_MOBILE ? 20.0 : 16.0; settings.makeup = 4.0; settings.clarity = 9.0; settings.bass = 5;
       } else if (mode === 'crusher') {
-        settings.godmode = true; settings.vecnaOg = true; settings.subBass = true; settings.clarityEq = true;
-        settings.mic = 24.0; settings.makeup = 4.5; settings.clarity = 11.0; settings.bass = 14;
+        settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.reverbRoom = false;
+        settings.mic = IS_MOBILE ? 26.0 : 22.0; settings.makeup = 4.8; settings.clarity = 9.5; settings.bass = 6;
+      } else if (mode === 'drown') {
+        settings.godmode = true; settings.vecnaOg = true; settings.subBass = true; settings.bassPunch = true;
+        settings.mic = 36.0; settings.makeup = 6.0; settings.clarity = 10.0; settings.bass = 12;
+      } else if (mode === 'ultra') {
+        settings.godmode = true; settings.vecnaOg = true; settings.clarityEq = true; settings.deEsser = true;
+        settings.mic = 36.0; settings.makeup = 6.0; settings.clarity = 11.0; settings.bass = 8;
       }
       saveSettings();
       applyAudioSettings();
@@ -2360,6 +2411,7 @@ const String _script = r'''
     document.getElementById('vfx-arm-judge').addEventListener('click', function () { applyJudgePreset('judge'); });
     document.getElementById('vfx-drown').addEventListener('click', function () { applyJudgePreset('drown'); });
     document.getElementById('vfx-crusher').addEventListener('click', function () { applyJudgePreset('crusher'); });
+    document.getElementById('vfx-ultra').addEventListener('click', function () { applyJudgePreset('ultra'); });
     document.getElementById('vfx-open-packs').addEventListener('click', function () {
       settings.open = true; settings.fxOpen = false; saveSettings(); updatePanel(); updateFxPanel(); applyPanelPosition();
     });

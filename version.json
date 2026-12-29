@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.0.5",
-  "latestBuild": 8,
-  "minRequiredBuild": 8,
+  "latestVersion": "2.0.6",
+  "latestBuild": 9,
+  "minRequiredBuild": 9,
   "forceUpdate": true,
-  "notes": "Equalizer APO-style smooth & loud parametric EQ, background noise reduction, and zero-echo DSP.",
+  "notes": "4 Loud Categories (1v1, Loud Test, Death, Ultra Loud 3600%), Anti-Echo AEC, and Reverb Room/Arena.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
