@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/custom_sets_store.dart';
 import '../services/security_lock.dart';
 import '../theme.dart';
+import 'update_screen.dart';
 import 'upgrade_sets_screen.dart';
 import 'use_another_set_screen.dart';
 import 'vecna_logo.dart';
@@ -152,6 +153,14 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
         backgroundColor: vecnaBg,
         surfaceTintColor: Colors.transparent,
         actions: [
+          IconButton(
+            tooltip: 'Check for Updates',
+            onPressed: () => showManualUpdateDialog(context),
+            icon: const Icon(
+              Icons.system_update_alt_rounded,
+              color: vecnaBrandBlue,
+            ),
+          ),
           IconButton(
             tooltip: widget.hasPin ? 'Security PIN Active' : 'Set Security PIN',
             onPressed: _configureSecurityPin,

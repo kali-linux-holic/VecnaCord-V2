@@ -8,6 +8,7 @@ import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
 import 'services/security_lock.dart';
 import 'services/token_store.dart';
+import 'services/update_service.dart';
 import 'theme.dart';
 import 'ui/discord_auth_screen.dart';
 import 'ui/discord_shell.dart';
@@ -16,6 +17,7 @@ import 'ui/intro_screen.dart';
 import 'ui/phone/phone_shell.dart';
 import 'ui/pin_lock_screen.dart';
 import 'ui/token_gate.dart';
+import 'ui/update_screen.dart';
 
 class VecnaCordApp extends StatefulWidget {
   const VecnaCordApp({super.key});
@@ -28,10 +30,12 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   final TokenStore _store = TokenStore();
   final CustomSetsStore _setsStore = CustomSetsStore();
   final SecurityLockStore _lockStore = SecurityLockStore();
+  final UpdateService _updateService = UpdateService();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   String? _token;
   List<CustomSet> _customSets = <CustomSet>[];
+  UpdateInfo? _updateInfo;
   bool _booting = true;
   bool _hasPin = false;
   bool _unlocked = true;
@@ -81,15 +85,23 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
 
     final sets = await _setsStore.readAll();
     final hasPin = await _lockStore.hasPin();
+    final updateInfo = await _updateService.checkForUpdate();
 
     if (!mounted) return;
     setState(() {
       _token = token;
       _customSets = sets;
+      _updateInfo = updateInfo;
       _hasPin = hasPin;
       _unlocked = !hasPin;
       _booting = false;
     });
+  }
+
+  Future<void> _recheckUpdate() async {
+    final updateInfo = await _updateService.checkForUpdate();
+    if (!mounted) return;
+    setState(() => _updateInfo = updateInfo);
   }
 
   Future<void> _reloadPinState() async {
@@ -202,7 +214,12 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
             )
           : _booting
               ? const _BootScreen()
-              : (_hasPin && !_unlocked)
+              : (_updateInfo != null && _updateInfo!.isMandatory)
+                  ? MandatoryUpdateScreen(
+                      info: _updateInfo!,
+                      onRecheck: _recheckUpdate,
+                    )
+                  : (_hasPin && !_unlocked)
                   ? PinLockScreen(
                       lockStore: _lockStore,
                       onUnlocked: () => setState(() => _unlocked = true),
