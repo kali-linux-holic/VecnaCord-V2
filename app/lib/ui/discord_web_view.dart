@@ -20,6 +20,7 @@ class DiscordWebView extends StatefulWidget {
     this.customSets = const <Map<String, dynamic>>[],
     this.exitAppOnRootBack = false,
     this.onControllerReady,
+    this.onSessionToken,
   });
 
   final String token;
@@ -28,6 +29,7 @@ class DiscordWebView extends StatefulWidget {
   final List<Map<String, dynamic>> customSets;
   final bool exitAppOnRootBack;
   final ValueChanged<InAppWebViewController>? onControllerReady;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   State<DiscordWebView> createState() => _DiscordWebViewState();
@@ -152,8 +154,8 @@ class _DiscordWebViewState extends State<DiscordWebView> {
               domStorageEnabled: true,
               databaseEnabled: true,
               mediaPlaybackRequiresUserGesture: false,
-              javaScriptCanOpenWindowsAutomatically: false,
-              supportMultipleWindows: false,
+              javaScriptCanOpenWindowsAutomatically: true,
+              supportMultipleWindows: true,
               useHybridComposition: true,
               useShouldOverrideUrlLoading: true,
               allowFileAccess: false,
@@ -182,6 +184,22 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                   return null;
                 },
               );
+              controller.addJavaScriptHandler(
+                handlerName: 'VecnaSessionToken',
+                callback: (args) async {
+                  if (args.isNotEmpty) {
+                    widget.onSessionToken?.call(args.first.toString());
+                  }
+                  return null;
+                },
+              );
+            },
+            onCreateWindow: (controller, createWindowAction) async {
+              final url = createWindowAction.request.url;
+              if (url != null && _isAllowedWebHost(url.host)) {
+                await controller.loadUrl(urlRequest: URLRequest(url: url));
+              }
+              return true;
             },
             onPermissionRequest: _onPermissionRequest,
             shouldOverrideUrlLoading: (controller, navigationAction) async {

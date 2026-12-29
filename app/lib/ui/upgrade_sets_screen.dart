@@ -10,11 +10,11 @@ class UpgradeSetsScreen extends StatefulWidget {
   const UpgradeSetsScreen({
     super.key,
     required this.store,
-    required this.token,
+    this.token,
   });
 
   final CustomSetsStore store;
-  final String token;
+  final String? token;
 
   @override
   State<UpgradeSetsScreen> createState() => _UpgradeSetsScreenState();
@@ -125,6 +125,18 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
   }
 
   Future<void> _sendToDm(CustomSet set) async {
+    final tok = widget.token;
+    if (tok == null || tok.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please log into Discord first (via Go to Discord or Token Login) to send a DM.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final idController = TextEditingController();
     final userId = await showDialog<String>(
       context: context,
@@ -171,7 +183,7 @@ class _UpgradeSetsScreenState extends State<UpgradeSetsScreen> {
 
     if (userId == null || userId.isEmpty) return;
 
-    final api = DiscordApi(widget.token);
+    final api = DiscordApi(tok);
     try {
       final dm = await api.createDm(userId);
       final channelId = dm['id']?.toString() ?? '';

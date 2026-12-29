@@ -7,9 +7,14 @@ import 'discord_auth_screen.dart';
 import 'vecna_logo.dart';
 
 class TokenGate extends StatefulWidget {
-  const TokenGate({super.key, required this.onToken});
+  const TokenGate({
+    super.key,
+    required this.onToken,
+    this.showBack = false,
+  });
 
   final Future<void> Function(String token) onToken;
+  final bool showBack;
 
   @override
   State<TokenGate> createState() => _TokenGateState();
@@ -109,6 +114,16 @@ class _TokenGateState extends State<TokenGate> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: widget.showBack
+          ? AppBar(
+              backgroundColor: vecnaBg,
+              surfaceTintColor: Colors.transparent,
+              title: const Text(
+                'Optional Token Login',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

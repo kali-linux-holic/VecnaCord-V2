@@ -6,25 +6,28 @@ import 'upgrade_sets_screen.dart';
 import 'use_another_set_screen.dart';
 import 'vecna_logo.dart';
 
-/// Post-login Hub screen shown on both Phone and PC with:
-/// - Go to Discord
+/// Front page shown right after the 2.0s intro animation on both Phone and PC:
+/// - Go to Discord (Official Login / Passkey / QR, or active session)
 /// - Upgrade Sets (create & save your own loud/clarity sets)
 /// - Use Another Set (download/import someone else's set)
+/// - Optional: Login with Token
 class VecnaHubScreen extends StatefulWidget {
   const VecnaHubScreen({
     super.key,
-    required this.token,
+    this.token,
     required this.store,
     required this.customSetsCount,
     required this.onGoToDiscord,
+    required this.onOptionalTokenLogin,
     required this.onSetsChanged,
     required this.onLogout,
   });
 
-  final String token;
+  final String? token;
   final CustomSetsStore store;
   final int customSetsCount;
   final VoidCallback onGoToDiscord;
+  final VoidCallback onOptionalTokenLogin;
   final Future<void> Function() onSetsChanged;
   final Future<void> Function() onLogout;
 
@@ -56,17 +59,19 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final loggedIn = widget.token != null && widget.token!.isNotEmpty;
     return Scaffold(
       backgroundColor: vecnaBg,
       appBar: AppBar(
         backgroundColor: vecnaBg,
         surfaceTintColor: Colors.transparent,
         actions: [
-          TextButton.icon(
-            onPressed: widget.onLogout,
-            icon: const Icon(Icons.logout_rounded, size: 18, color: vecnaRed),
-            label: const Text('Logout', style: TextStyle(color: vecnaRed)),
-          ),
+          if (loggedIn)
+            TextButton.icon(
+              onPressed: widget.onLogout,
+              icon: const Icon(Icons.logout_rounded, size: 18, color: vecnaRed),
+              label: const Text('Logout', style: TextStyle(color: vecnaRed)),
+            ),
         ],
       ),
       body: SafeArea(
@@ -93,7 +98,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                   Text(
                     widget.customSetsCount > 0
                         ? '${widget.customSetsCount} custom loud sets ready in your draggable panel'
-                        : 'Choose an option below to enter Discord or manage loud sets',
+                        : 'Official Login · Passkey · Ultra-Loud DSP Engine',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: vecnaMuted, fontSize: 13.5),
                   ),
@@ -108,9 +113,14 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                       ),
                     ),
                     icon: const Icon(Icons.arrow_forward_rounded),
-                    label: const Text(
-                      'Go to Discord',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    label: Text(
+                      loggedIn
+                          ? 'Go to Discord'
+                          : 'Go to Discord (Official / Passkey)',
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -130,6 +140,19 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                     subtitle:
                         'Download someone else\'s set via Share Code or URL and add it to your panel.',
                     onTap: _openUseAnotherSet,
+                  ),
+                  const SizedBox(height: 18),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: widget.onOptionalTokenLogin,
+                      icon: const Icon(Icons.key_rounded, size: 17),
+                      label: Text(
+                        loggedIn
+                            ? 'Optional: Switch Account via Token'
+                            : 'Optional: Login with Token',
+                      ),
+                      style: TextButton.styleFrom(foregroundColor: vecnaMuted),
+                    ),
                   ),
                 ],
               ),

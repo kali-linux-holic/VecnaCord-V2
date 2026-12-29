@@ -8,6 +8,7 @@ import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
 import 'services/token_store.dart';
 import 'theme.dart';
+import 'ui/discord_auth_screen.dart';
 import 'ui/discord_shell.dart';
 import 'ui/hub_screen.dart';
 import 'ui/intro_screen.dart';
@@ -50,9 +51,6 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       token = null;
     }
 
-    // On Android native UI, verify the saved token isn't 401-expired before
-    // opening PhoneShell; on Windows WebView, let the real browser handle it
-    // without sending mismatched Android REST headers.
     if (Platform.isAndroid && token != null && token.isNotEmpty) {
       final api = DiscordApi(token);
       try {
@@ -71,7 +69,6 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
           } catch (_) {}
         }
       } catch (_) {
-        // Ignore transient network timeouts on startup; proceed with saved token.
       } finally {
         api.dispose();
       }
@@ -93,7 +90,15 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     setState(() => _customSets = sets);
   }
 
-  Future<void> _login(String token) async {
+  Future<void> _saveSessionToken(String raw) async {
+    final clean = sanitizeToken(raw);
+    if (clean.isEmpty || clean == _token) return;
+    await _store.write(clean);
+    if (!mounted) return;
+    setState(() => _token = clean);
+  }
+
+  Future<void> _loginFromTokenGate(String token) async {
     final clean = sanitizeToken(token);
     await _store.write(clean);
     final sets = await _setsStore.readAll();
@@ -101,8 +106,42 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
     setState(() {
       _token = clean;
       _customSets = sets;
-      _enteredDiscord = false;
+      _enteredDiscord = true;
     });
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+  }
+
+  void _openOptionalTokenGate() {
+    _navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(
+        builder: (_) => TokenGate(
+          showBack: true,
+          onToken: _loginFromTokenGate,
+        ),
+      ),
+    );
+  }
+
+  void _onGoToDiscord() {
+    if (Platform.isAndroid && (_token == null || _token!.isEmpty)) {
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => DiscordAuthScreen(
+            onToken: (tok) async {
+              final clean = sanitizeToken(tok);
+              await _store.write(clean);
+              if (!mounted) return;
+              setState(() {
+                _token = clean;
+                _enteredDiscord = true;
+              });
+            },
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _enteredDiscord = true);
   }
 
   Future<void> _logout() async {
@@ -112,15 +151,12 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
       try {
         await _store.clear();
       } catch (_) {}
-      // Clear the in-app WebView session (cookies + localStorage) without
-      // hitting Discord's /auth/logout endpoint, so official sessions stay intact.
       try {
         await CookieManager.instance().deleteAllCookies();
       } catch (_) {}
       try {
         await WebStorageManager.instance().deleteAllData();
       } catch (_) {}
-      // Close any pushed native/web screens before swapping the home route.
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
       if (!mounted) return;
       setState(() {
@@ -149,30 +185,31 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
             )
           : _booting
               ? const _BootScreen()
-              : (_token == null || _token!.isEmpty
-                  ? TokenGate(onToken: _login)
-                  : !_enteredDiscord
-                      ? VecnaHubScreen(
-                          token: _token!,
-                          store: _setsStore,
-                          customSetsCount: _customSets.length,
-                          onGoToDiscord: () =>
-                              setState(() => _enteredDiscord = true),
-                          onSetsChanged: _reloadCustomSets,
+              : !_enteredDiscord
+                  ? VecnaHubScreen(
+                      token: _token,
+                      store: _setsStore,
+                      customSetsCount: _customSets.length,
+                      onGoToDiscord: _onGoToDiscord,
+                      onOptionalTokenLogin: _openOptionalTokenGate,
+                      onSetsChanged: _reloadCustomSets,
+                      onLogout: _logout,
+                    )
+                  : Platform.isAndroid
+                      ? PhoneShell(
+                          token: _token ?? '',
                           onLogout: _logout,
+                          onOpenHub: () =>
+                              setState(() => _enteredDiscord = false),
                         )
-                      : Platform.isAndroid
-                          ? PhoneShell(
-                              token: _token!,
-                              onLogout: _logout,
-                              onOpenHub: () =>
-                                  setState(() => _enteredDiscord = false),
-                            )
-                          : DiscordShell(
-                              token: _token!,
-                              onLogout: _logout,
-                              customSets: setsJson,
-                            )),
+                      : DiscordShell(
+                          token: _token ?? '',
+                          onLogout: _logout,
+                          customSets: setsJson,
+                          onSessionToken: _saveSessionToken,
+                          onBackToHub: () =>
+                              setState(() => _enteredDiscord = false),
+                        ),
     );
   }
 }
