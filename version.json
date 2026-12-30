@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.0.6",
-  "latestBuild": 9,
-  "minRequiredBuild": 9,
+  "latestVersion": "2.0.7",
+  "latestBuild": 10,
+  "minRequiredBuild": 10,
   "forceUpdate": true,
-  "notes": "4 Loud Categories (1v1, Loud Test, Death, Ultra Loud 3600%), Anti-Echo AEC, and Reverb Room/Arena.",
+  "notes": "ON/OFF toggle states for 1-4 category buttons and full-app infinite looping background video.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
