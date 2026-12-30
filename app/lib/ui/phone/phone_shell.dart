@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/discord_api.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
+import 'discord_web_screen.dart';
 import 'dms_screen.dart';
 import 'servers_screen.dart';
 import 'vecna_loud_overlay.dart';
@@ -14,18 +15,20 @@ class PhoneShell extends StatefulWidget {
     required this.token,
     required this.onLogout,
     this.onOpenHub,
+    this.onSessionToken,
   });
 
   final String token;
   final Future<void> Function() onLogout;
   final VoidCallback? onOpenHub;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   State<PhoneShell> createState() => _PhoneShellState();
 }
 
 class _PhoneShellState extends State<PhoneShell> {
-  late final DiscordApi _api = DiscordApi(widget.token);
+  late DiscordApi _api = DiscordApi(widget.token);
 
   Map<String, dynamic>? _me;
   List<Map<String, dynamic>> _guilds = <Map<String, dynamic>>[];
@@ -38,6 +41,15 @@ class _PhoneShellState extends State<PhoneShell> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant PhoneShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.token != oldWidget.token) {
+      _api.dispose();
+      _api = DiscordApi(widget.token);
+    }
   }
 
   @override
@@ -84,7 +96,7 @@ class _PhoneShellState extends State<PhoneShell> {
   String _friendlyError(Object error) {
     if (error is DiscordApiException) {
       if (error.statusCode == 401) {
-        return 'Token is invalid or expired. Log out and enter a fresh token.';
+        return 'Session expired or rejected by Discord (401). Log out to re-login, or open Full Discord.';
       }
       if (error.statusCode == 403) {
         return 'Discord blocked this request for the current account.';
@@ -133,9 +145,35 @@ class _PhoneShellState extends State<PhoneShell> {
                     ),
                   ),
                   const SizedBox(height: 22),
-                  FilledButton(
-                    onPressed: _load,
-                    child: const Text('Retry'),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (widget.token.isNotEmpty)
+                        FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DiscordWebScreen(
+                                  token: widget.token,
+                                  title: 'Discord',
+                                  initialUrl:
+                                      'https://discord.com/channels/@me',
+                                  onLogout: widget.onLogout,
+                                  onSessionToken: widget.onSessionToken,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.language_rounded, size: 18),
+                          label: const Text('Open full Discord'),
+                        ),
+                      OutlinedButton(
+                        onPressed: _load,
+                        child: const Text('Retry'),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   TextButton(
@@ -158,6 +196,7 @@ class _PhoneShellState extends State<PhoneShell> {
         token: widget.token,
         onLogout: widget.onLogout,
         onRefresh: () => _load(showSpinner: false),
+        onSessionToken: widget.onSessionToken,
       ),
       DmsScreen(
         api: _api,
@@ -165,12 +204,14 @@ class _PhoneShellState extends State<PhoneShell> {
         token: widget.token,
         onLogout: widget.onLogout,
         onRefresh: () => _load(showSpinner: false),
+        onSessionToken: widget.onSessionToken,
       ),
       YouScreen(
         me: _me!,
         token: widget.token,
         onLogout: widget.onLogout,
         onOpenHub: widget.onOpenHub,
+        onSessionToken: widget.onSessionToken,
       ),
     ];
 

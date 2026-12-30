@@ -17,6 +17,7 @@ class ChatScreen extends StatefulWidget {
     required this.token,
     required this.onLogout,
     this.guildName,
+    this.onSessionToken,
   });
 
   final DiscordApi api;
@@ -24,6 +25,7 @@ class ChatScreen extends StatefulWidget {
   final String token;
   final Future<void> Function() onLogout;
   final String? guildName;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -111,11 +113,15 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom(jump: true);
     } catch (error) {
       if (!mounted) return;
+      final is401 = error is DiscordApiException && error.statusCode == 401;
       setState(() {
         _loading = false;
-        _error = error is DiscordApiException
-            ? 'Could not load messages (${error.statusCode}).'
-            : 'Could not load messages. Please check your internet connection.';
+        _authExpired = is401;
+        _error = is401
+            ? 'Session expired or Discord rejected REST access (401).\nOpen this channel in Full Discord or re-login.'
+            : error is DiscordApiException
+                ? 'Could not load messages (${error.statusCode}).'
+                : 'Could not load messages. Please check your internet connection.';
       });
     }
   }
@@ -267,6 +273,7 @@ class _ChatScreenState extends State<ChatScreen> {
           title: _title,
           initialUrl: _webUrl,
           onLogout: widget.onLogout,
+          onSessionToken: widget.onSessionToken,
         ),
       ),
     );
@@ -364,13 +371,32 @@ class _ChatScreenState extends State<ChatScreen> {
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: vecnaMuted),
+                style: const TextStyle(color: vecnaMuted, height: 1.45),
               ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _load,
-                child: const Text('Retry'),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _openInDiscord,
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Open in Discord'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _load,
+                    child: const Text('Retry'),
+                  ),
+                ],
               ),
+              if (_authExpired) ...[
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: widget.onLogout,
+                  child: const Text('Re-login / Logout'),
+                ),
+              ],
             ],
           ),
         ),

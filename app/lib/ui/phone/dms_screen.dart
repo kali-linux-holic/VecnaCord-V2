@@ -14,6 +14,7 @@ class DmsScreen extends StatelessWidget {
     required this.token,
     required this.onLogout,
     required this.onRefresh,
+    this.onSessionToken,
   });
 
   final DiscordApi api;
@@ -21,6 +22,7 @@ class DmsScreen extends StatelessWidget {
   final String token;
   final Future<void> Function() onLogout;
   final Future<void> Function() onRefresh;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   Widget build(BuildContext context) {
@@ -110,6 +112,7 @@ class DmsScreen extends StatelessWidget {
                             channel: channel,
                             token: token,
                             onLogout: onLogout,
+                            onSessionToken: onSessionToken,
                           ),
                         ),
                       );

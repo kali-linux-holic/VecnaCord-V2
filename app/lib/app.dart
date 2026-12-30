@@ -244,6 +244,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
                           onLogout: _logout,
                           onOpenHub: () =>
                               setState(() => _enteredDiscord = false),
+                          onSessionToken: _saveSessionToken,
                         )
                       : DiscordShell(
                           token: _token ?? '',

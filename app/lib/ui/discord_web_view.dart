@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../services/discord_helpers.dart';
 import '../services/injection.dart';
 import '../theme.dart';
 
@@ -141,10 +142,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
 
   @override
   Widget build(BuildContext context) {
-    final androidUserAgent = Platform.isAndroid
-        ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
-            '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36'
-        : null;
+    final androidUserAgent = Platform.isAndroid ? kAndroidChromeUserAgent : null;
 
     return PopScope(
       canPop: false,

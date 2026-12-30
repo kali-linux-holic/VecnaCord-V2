@@ -13,12 +13,14 @@ class YouScreen extends StatelessWidget {
     required this.token,
     required this.onLogout,
     this.onOpenHub,
+    this.onSessionToken,
   });
 
   final Map<String, dynamic> me;
   final String token;
   final Future<void> Function() onLogout;
   final VoidCallback? onOpenHub;
+  final ValueChanged<String>? onSessionToken;
 
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -138,12 +140,13 @@ class YouScreen extends StatelessWidget {
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => DiscordWebScreen(
-                    token: token,
-                    title: 'Discord',
-                    initialUrl: 'https://discord.com/channels/@me',
-                    onLogout: onLogout,
-                  ),
+                    builder: (_) => DiscordWebScreen(
+                      token: token,
+                      title: 'Discord',
+                      initialUrl: 'https://discord.com/channels/@me',
+                      onLogout: onLogout,
+                      onSessionToken: onSessionToken,
+                    ),
                 ),
               );
             },

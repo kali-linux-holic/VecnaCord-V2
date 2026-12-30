@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// Shared Android Chrome User-Agent across WebView auth, shell, and REST client
+/// so Discord sees one consistent browser fingerprint and cookie session.
+const String kAndroidChromeUserAgent =
+    'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36';
+
 /// Trims whitespace and strips matching surrounding quotes from pasted tokens
 /// (for example when copied directly from `localStorage.getItem("token")`).
 String sanitizeToken(String raw) {

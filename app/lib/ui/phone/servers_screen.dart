@@ -15,6 +15,7 @@ class ServersScreen extends StatelessWidget {
     required this.token,
     required this.onLogout,
     required this.onRefresh,
+    this.onSessionToken,
   });
 
   final DiscordApi api;
@@ -23,6 +24,7 @@ class ServersScreen extends StatelessWidget {
   final String token;
   final Future<void> Function() onLogout;
   final Future<void> Function() onRefresh;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   Widget build(BuildContext context) {
@@ -116,6 +118,7 @@ class ServersScreen extends StatelessWidget {
                             guild: guild,
                             token: token,
                             onLogout: onLogout,
+                            onSessionToken: onSessionToken,
                           ),
                         ),
                       );

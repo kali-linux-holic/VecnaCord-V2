@@ -13,6 +13,7 @@ class DiscordWebScreen extends StatefulWidget {
     required this.initialUrl,
     required this.onLogout,
     this.customSets,
+    this.onSessionToken,
   });
 
   final String token;
@@ -20,6 +21,7 @@ class DiscordWebScreen extends StatefulWidget {
   final String initialUrl;
   final Future<void> Function() onLogout;
   final List<Map<String, dynamic>>? customSets;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   State<DiscordWebScreen> createState() => _DiscordWebScreenState();
@@ -87,6 +89,7 @@ class _DiscordWebScreenState extends State<DiscordWebScreen> {
                 onLogout: widget.onLogout,
                 customSets: sets,
                 onControllerReady: (controller) => _web = controller,
+                onSessionToken: widget.onSessionToken,
               ),
       ),
     );

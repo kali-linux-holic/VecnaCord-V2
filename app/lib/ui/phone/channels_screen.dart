@@ -14,12 +14,14 @@ class ChannelsScreen extends StatefulWidget {
     required this.guild,
     required this.token,
     required this.onLogout,
+    this.onSessionToken,
   });
 
   final DiscordApi api;
   final Map<String, dynamic> guild;
   final String token;
   final Future<void> Function() onLogout;
+  final ValueChanged<String>? onSessionToken;
 
   @override
   State<ChannelsScreen> createState() => _ChannelsScreenState();
@@ -28,6 +30,7 @@ class ChannelsScreen extends StatefulWidget {
 class _ChannelsScreenState extends State<ChannelsScreen> {
   List<Map<String, dynamic>> _channels = <Map<String, dynamic>>[];
   bool _loading = true;
+  bool _authExpired = false;
   String? _error;
 
   String get _guildId => widget.guild['id']?.toString() ?? '';
@@ -43,6 +46,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
     if (showSpinner) {
       setState(() {
         _loading = true;
+        _authExpired = false;
         _error = null;
       });
     }
@@ -52,15 +56,20 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       setState(() {
         _channels = channels;
         _loading = false;
+        _authExpired = false;
         _error = null;
       });
     } catch (error) {
       if (!mounted) return;
+      final is401 = error is DiscordApiException && error.statusCode == 401;
       setState(() {
         _loading = false;
-        _error = error is DiscordApiException
-            ? 'Discord API error (${error.statusCode}).'
-            : 'Could not load channels. Please check your internet connection.';
+        _authExpired = is401;
+        _error = is401
+            ? 'Session expired or Discord rejected REST access (401).\nOpen this server in Full Discord or re-login.'
+            : error is DiscordApiException
+                ? 'Discord API error (${error.statusCode}).'
+                : 'Could not load channels. Please check your internet connection.';
       });
     }
   }
@@ -181,6 +190,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                   initialUrl:
                       'https://discord.com/channels/$_guildId/${channel['id']}',
                   onLogout: widget.onLogout,
+                  onSessionToken: widget.onSessionToken,
                 ),
               ),
             );
@@ -197,6 +207,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                 token: widget.token,
                 onLogout: widget.onLogout,
                 guildName: _guildName,
+                onSessionToken: widget.onSessionToken,
               ),
             ),
           );
@@ -245,6 +256,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                     title: _guildName,
                     initialUrl: 'https://discord.com/channels/$_guildId',
                     onLogout: widget.onLogout,
+                    onSessionToken: widget.onSessionToken,
                   ),
                 ),
               );
@@ -271,13 +283,48 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                         Text(
                           _error!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: vecnaMuted),
+                          style: const TextStyle(
+                            color: vecnaMuted,
+                            height: 1.45,
+                          ),
                         ),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: _load,
-                          child: const Text('Retry'),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => DiscordWebScreen(
+                                      token: widget.token,
+                                      title: _guildName,
+                                      initialUrl:
+                                          'https://discord.com/channels/$_guildId',
+                                      onLogout: widget.onLogout,
+                                      onSessionToken: widget.onSessionToken,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.language_rounded, size: 18),
+                              label: const Text('Open Full Discord'),
+                            ),
+                            OutlinedButton(
+                              onPressed: _load,
+                              child: const Text('Retry'),
+                            ),
+                          ],
                         ),
+                        if (_authExpired) ...[
+                          const SizedBox(height: 10),
+                          TextButton(
+                            onPressed: widget.onLogout,
+                            child: const Text('Re-login / Logout'),
+                          ),
+                        ],
                       ],
                     ),
                   ),

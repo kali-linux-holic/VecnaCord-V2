@@ -2,9 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show CookieManager, WebUri;
+
+import 'discord_helpers.dart';
+
 /// Minimal Discord REST client for the native Android UI.
 ///
-/// Uses the same user token the web client uses:
+/// Uses the same user token and WebView cookies the web client uses:
 /// `Authorization: <token>` with no `Bearer` prefix.
 class DiscordApiException implements Exception {
   const DiscordApiException(this.statusCode, this.body);
@@ -25,10 +30,8 @@ class DiscordApi {
   final HttpClient _client = HttpClient();
 
   static const Duration _requestTimeout = Duration(seconds: 20);
-  static const String _base = 'https://discord.com/api/v10';
-  static const String _ua =
-      'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36';
+  static const String _base = 'https://discord.com/api/v9';
+  static const String _ua = kAndroidChromeUserAgent;
 
   String get _superProperties {
     final data = <String, dynamic>{
@@ -44,9 +47,25 @@ class DiscordApi {
       'referrer_current': '',
       'referring_domain_current': '',
       'release_channel': 'stable',
-      'client_build_number': 382400,
+      'client_build_number': 495000,
     };
     return base64Encode(utf8.encode(jsonEncode(data)));
+  }
+
+  Future<String> _cookieHeader() async {
+    if (!Platform.isAndroid && !Platform.isWindows) return '';
+    try {
+      final cookies = await CookieManager.instance()
+          .getCookies(url: WebUri('https://discord.com'))
+          .timeout(const Duration(seconds: 2));
+      if (cookies.isEmpty) return '';
+      return cookies
+          .where((c) => c.name.isNotEmpty)
+          .map((c) => '${c.name}=${c.value}')
+          .join('; ');
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<dynamic> _request(
@@ -56,15 +75,29 @@ class DiscordApi {
     bool retry = true,
   }) async {
     final uri = Uri.parse('$_base$path');
+    final cookieHeader = await _cookieHeader();
     final request =
         await _client.openUrl(method, uri).timeout(_requestTimeout);
     request.headers.set('Authorization', token);
     request.headers.set('User-Agent', _ua);
     request.headers.set('X-Super-Properties', _superProperties);
     request.headers.set('X-Discord-Locale', 'en-US');
+    request.headers.set('X-Discord-Timezone', 'UTC');
+    request.headers.set(
+      'Sec-Ch-Ua',
+      '"Chromium";v="135", "Not-A.Brand";v="8", "Google Chrome";v="135"',
+    );
+    request.headers.set('Sec-Ch-Ua-Mobile', '?1');
+    request.headers.set('Sec-Ch-Ua-Platform', '"Android"');
+    request.headers.set('Sec-Fetch-Site', 'same-origin');
+    request.headers.set('Sec-Fetch-Mode', 'cors');
+    request.headers.set('Sec-Fetch-Dest', 'empty');
     request.headers.set('Origin', 'https://discord.com');
     request.headers.set('Referer', 'https://discord.com/channels/@me');
     request.headers.set('Accept', '*/*');
+    if (cookieHeader.isNotEmpty) {
+      request.headers.set('Cookie', cookieHeader);
+    }
 
     if (body != null) {
       final bodyBytes = utf8.encode(jsonEncode(body));

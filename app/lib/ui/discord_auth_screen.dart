@@ -52,8 +52,17 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
     return '';
   }
 
+  var channelsSeenAt = 0;
+
   function tryReport() {
-    if (location.pathname.indexOf('/channels') !== 0) return;
+    if (location.pathname.indexOf('/channels') !== 0) {
+      channelsSeenAt = 0;
+      return;
+    }
+    if (!channelsSeenAt) channelsSeenAt = Date.now();
+    // Allow Discord's web app ~1.1s on /channels to finalize session cookies
+    // before popping the auth WebView.
+    if (Date.now() - channelsSeenAt < 1100) return;
     var raw = readToken();
     if (!raw) return;
     try {
@@ -64,7 +73,7 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
     } catch (e) {}
   }
 
-  setInterval(tryReport, 900);
+  setInterval(tryReport, 700);
 })();
 ''';
 
@@ -89,6 +98,11 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
     final clean = sanitizeToken(raw);
     if (!isPlausibleDiscordToken(clean)) return;
     _captured = true;
+    try {
+      await CookieManager.instance()
+          .getCookies(url: WebUri('https://discord.com'))
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     await widget.onToken(clean);
     if (!mounted) return;
     Navigator.of(context).pop();
@@ -96,10 +110,7 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final androidUserAgent = Platform.isAndroid
-        ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
-            '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
-        : null;
+    final androidUserAgent = Platform.isAndroid ? kAndroidChromeUserAgent : null;
 
     return Scaffold(
       backgroundColor: vecnaBg,

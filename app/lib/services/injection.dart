@@ -187,7 +187,7 @@ const String _script = r'''
         referrer_current: '',
         referring_domain_current: '',
         release_channel: 'stable',
-        client_build_number: 382400
+        client_build_number: 495000
       };
       return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
     } catch (e) { return ''; }
