@@ -1164,11 +1164,29 @@ const String _script = r'''
     }
   }
 
+  function isScreenShareConstraints(constraints) {
+    try {
+      if (!constraints || typeof constraints !== 'object') return false;
+      var v = constraints.video;
+      var a = constraints.audio;
+      var s = JSON.stringify({ v: v, a: a }) || '';
+      return /chromeMediaSource|desktop|screen|displaySurface|window|tab/i.test(s);
+    } catch (e) { return false; }
+  }
+
   var voiceSessionId = 0;
   var origGetUserMedia = null;
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = function (constraints) {
+      if (isScreenShareConstraints(constraints)) {
+        return origGetUserMedia(constraints).then(function (stream) {
+          if (audio.ctx && audio.ctx.state === 'suspended') {
+            audio.ctx.resume().catch(function () {});
+          }
+          return stream;
+        });
+      }
       var tunedConstraints = sanitizeAudioConstraints(constraints);
       return origGetUserMedia(tunedConstraints).then(function (stream) {
         var wantsAudio = !!(constraints && constraints.audio);
@@ -1236,9 +1254,25 @@ const String _script = r'''
     };
   }
 
+  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+    var origGetDisplayMedia = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = function (constraints) {
+      return origGetDisplayMedia(constraints).then(function (stream) {
+        if (audio.ctx && audio.ctx.state === 'suspended') {
+          audio.ctx.resume().catch(function () {});
+        }
+        applyAudioSettings();
+        return stream;
+      });
+    };
+  }
+
   setInterval(function () {
     checkLoginState();
     updateRemoteGains();
+    if (audio.ctx && audio.ctx.state === 'suspended' && (window.__vecnaInVoice || window.__vecnaPreviewActive)) {
+      audio.ctx.resume().catch(function () {});
+    }
     if (window.__vecnaInVoice && !document.getElementById('vecna-loud-root')) {
       buildPanel();
     }

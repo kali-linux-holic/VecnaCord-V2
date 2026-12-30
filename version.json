@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.0.8",
-  "latestBuild": 11,
-  "minRequiredBuild": 11,
+  "latestVersion": "2.1.0",
+  "latestBuild": 12,
+  "minRequiredBuild": 12,
   "forceUpdate": true,
-  "notes": "Fixed background video disappearing on click (pinned non-blocking screen-blend overlay).",
+  "notes": "Launch Release v2.1.0: Screen Share Loud DSP protection, 4 Loud Categories (up to 3600%), Anti-Echo AEC, 132+ Set Editor options + Live Preview, and Auto-Update.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
