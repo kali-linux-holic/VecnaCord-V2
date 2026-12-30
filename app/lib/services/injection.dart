@@ -2071,7 +2071,8 @@ const String _script = r'''
   function applyBgVideoState() {
     var root = document.documentElement;
     if (!root) return;
-    root.style.setProperty('--vecna-bg-dim', String(clamp(settings.bgVideoDim, 0.3, 0.94)));
+    var vis = clamp(settings.bgVideoDim, 0.12, 0.75);
+    root.style.setProperty('--vecna-bg-vis', String(vis));
     root.classList.toggle('vecna-bg-on', !!settings.bgVideoOn);
     root.classList.toggle('vecna-low-end', !!settings.lowEndMode);
 
@@ -2080,8 +2081,9 @@ const String _script = r'''
     var canvas = document.getElementById('vecna-bg-canvas');
     if (!wrap) return;
     wrap.style.display = settings.bgVideoOn ? 'block' : 'none';
+    wrap.style.opacity = String(vis);
     if (settings.bgVideoOn) {
-      document.documentElement && document.documentElement.classList.add('vecna-bg-on');
+      root.classList.add('vecna-bg-on');
       if (__bgBlobUrl && vid) {
         vid.loop = true;
         vid.muted = true;
@@ -2106,44 +2108,18 @@ const String _script = r'''
       var st = document.createElement('style');
       st.id = 'vecna-bg-style';
       st.textContent =
-        '#vecna-bg-wrap{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;display:none;background:#07040e;}' +
-        '#vecna-bg-video,#vecna-bg-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;pointer-events:none;}' +
-        '#vecna-bg-scrim{position:absolute;inset:0;background:rgba(6,4,12,var(--vecna-bg-dim,0.45));pointer-events:none;}' +
-        'html.vecna-bg-on,html.vecna-bg-on body,html.vecna-bg-on #app-mount{background:transparent!important;background-color:transparent!important;}' +
-        'html.vecna-bg-on #app-mount{position:relative;z-index:1;}' +
-        'html.vecna-bg-on,html.vecna-bg-on .theme-dark,html.vecna-bg-on .theme-light{' +
-          '--background-primary:transparent!important;' +
-          '--background-secondary:rgba(10,7,18,0.36)!important;' +
-          '--background-secondary-alt:rgba(10,7,18,0.42)!important;' +
-          '--background-tertiary:rgba(8,5,15,0.34)!important;' +
-          '--background-base-low:transparent!important;' +
-          '--background-base-lower:rgba(10,7,18,0.36)!important;' +
-          '--background-base-lowest:rgba(8,5,15,0.32)!important;' +
-          '--background-surface-high:rgba(14,10,24,0.45)!important;' +
-          '--background-surface-higher:rgba(18,12,30,0.48)!important;' +
-          '--bg-base-primary:transparent!important;' +
-          '--bg-base-secondary:rgba(10,7,18,0.36)!important;' +
-          '--bg-base-tertiary:rgba(8,5,15,0.32)!important;' +
-          '--bg-overlay-1:transparent!important;' +
-          '--bg-overlay-2:transparent!important;' +
-          '--bg-overlay-app-frame:transparent!important;' +
-          '--chat-background-default:transparent!important;' +
-          '--home-background:transparent!important;' +
-        '}' +
-        'html.vecna-bg-on [class*="app_"],html.vecna-bg-on [class*="bg_"],html.vecna-bg-on [class*="layers_"],html.vecna-bg-on [class*="base_"],html.vecna-bg-on [class*="content_"],html.vecna-bg-on [class*="chat_"],html.vecna-bg-on [class*="chatContent_"],html.vecna-bg-on [class*="scroller_"]{background:transparent!important;background-color:transparent!important;}' +
-        'html.vecna-bg-on [class*="guilds_"],html.vecna-bg-on [class*="sidebar_"],html.vecna-bg-on [class*="privateChannels_"],html.vecna-bg-on [class*="panels_"],html.vecna-bg-on [class*="members_"]{background-color:rgba(10,7,18,0.34)!important;}' +
+        '#vecna-bg-wrap{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;overflow:hidden!important;display:none;background:transparent!important;mix-blend-mode:screen;opacity:var(--vecna-bg-vis,0.35);}' +
+        '#vecna-bg-video,#vecna-bg-canvas{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center center!important;pointer-events:none!important;}' +
         'html.vecna-low-end *{box-shadow:none!important;backdrop-filter:none!important;}';
       (document.head || document.documentElement).appendChild(st);
     }
-    if (!document.getElementById('vecna-bg-wrap') && (document.body || document.documentElement)) {
+    if (!document.getElementById('vecna-bg-wrap') && document.documentElement) {
       var wrap = document.createElement('div');
       wrap.id = 'vecna-bg-wrap';
       wrap.innerHTML =
         '<video id="vecna-bg-video" autoplay loop muted playsinline disablePictureInPicture></video>' +
-        '<canvas id="vecna-bg-canvas"></canvas>' +
-        '<div id="vecna-bg-scrim"></div>';
-      var parent = document.body || document.documentElement;
-      parent.insertBefore(wrap, parent.firstChild);
+        '<canvas id="vecna-bg-canvas"></canvas>';
+      document.documentElement.appendChild(wrap);
       var bgVid = document.getElementById('vecna-bg-video');
       if (bgVid) {
         bgVid.loop = true;
@@ -2155,6 +2131,9 @@ const String _script = r'''
           }
         });
       }
+      document.addEventListener('click', function () {
+        if (settings.bgVideoOn) applyBgVideoState();
+      }, true);
     }
     if (!__bgBlobUrl) {
       loadBgVideoBlob(function (blob) {
@@ -2319,8 +2298,8 @@ const String _script = r'''
     html += '          <button class="vfx-btn" id="vfx-bg-clear">RESET DEFAULT</button>';
     html += '        </div>';
     html += '        <label class="vfx-file-btn">🎥 UPLOAD CUSTOM BG VIDEO<input id="vfx-bg-file" type="file" accept="video/*" style="display:none"></label>';
-    html += '        <div class="vfx-sl-row"><span>DARKNESS OVERLAY</span><span id="vfx-bgdim-out">45%</span></div>';
-    html += '        <input id="vfx-bgdim" type="range" min="0.15" max="0.85" step="0.05" value="0.45">';
+    html += '        <div class="vfx-sl-row"><span>VIDEO OPACITY</span><span id="vfx-bgdim-out">35%</span></div>';
+    html += '        <input id="vfx-bgdim" type="range" min="0.12" max="0.75" step="0.03" value="0.35">';
     html += '        <button class="vfx-btn" data-vfx-tog="lowEndMode">LOW-END SMOOTH MODE</button>';
     html += '      </div>';
 
@@ -2484,7 +2463,7 @@ const String _script = r'''
     }
     bindFxSlider('vfx-pan', 'pan', -1, 1, applyAudioSettings);
     bindFxSlider('vfx-mvol', 'mediaVol', 0, 3, applyAudioSettings);
-    bindFxSlider('vfx-bgdim', 'bgVideoDim', 0.15, 0.85, applyBgVideoState);
+    bindFxSlider('vfx-bgdim', 'bgVideoDim', 0.12, 0.75, applyBgVideoState);
 
     var mediaInput = document.getElementById('vfx-media-file');
     if (mediaInput) {
