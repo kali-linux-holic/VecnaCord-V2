@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.2",
-  "latestBuild": 14,
-  "minRequiredBuild": 14,
+  "latestVersion": "2.1.3",
+  "latestBuild": 15,
+  "minRequiredBuild": 15,
   "forceUpdate": true,
-  "notes": "Update v2.1.2: In-app auto-updater for Android & Windows (downloads and installs directly inside VecnaCord) plus mandatory update lock.",
+  "notes": "Update v2.1.3: Fixed server channel loading 401 via Discord Gateway v9, added 1-tap DM & Group Chat (GC) Voice Call Loud buttons, and synced Phone Loud settings into Discord WebView.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
