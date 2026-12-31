@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.0",
-  "latestBuild": 12,
-  "minRequiredBuild": 12,
+  "latestVersion": "2.1.1",
+  "latestBuild": 13,
+  "minRequiredBuild": 13,
   "forceUpdate": true,
-  "notes": "Launch Release v2.1.0: Screen Share Loud DSP protection, 4 Loud Categories (up to 3600%), Anti-Echo AEC, 132+ Set Editor options + Live Preview, and Auto-Update.",
+  "notes": "Hotfix v2.1.1: Fixed mobile Discord API 401 session issue with WebView cookie sync, /api/v9 endpoint alignment, and 1-tap Full Discord fallback.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
