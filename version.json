@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.7",
-  "latestBuild": 19,
-  "minRequiredBuild": 19,
+  "latestVersion": "2.1.8",
+  "latestBuild": 20,
+  "minRequiredBuild": 20,
   "forceUpdate": true,
-  "notes": "Update v2.1.7: Fix Windows WebView2 blank dark screen (#1E1F22) with isolated WebViewEnvironment, non-blocking navigation, load watchdog, HTTP/renderer error recovery, and 1-click Software Render (SW GPU) mode.",
+  "notes": "Update v2.1.8: Fix persistent mobile 401 error with shared pre-warmed Chromium REST + Gateway WebSocket bridge, login token pre-validation, and instant Re-login / Full Discord auto-reload.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
