@@ -228,7 +228,8 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
           ),
         if (_open)
           Center(
-            child: SafeArea(
+            child: RepaintBoundary(
+              child: SafeArea(
               child: Container(
                 width: (size.width - 24).clamp(280.0, 360.0),
                 height: (size.height * 0.78).clamp(360.0, 620.0),
@@ -538,11 +539,13 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
               ),
             ),
           ),
+        ),
         // Draggable RED side button
         Positioned(
           left: fabX,
           top: fabY,
-          child: GestureDetector(
+          child: RepaintBoundary(
+            child: GestureDetector(
             onPanUpdate: (details) {
               setState(() {
                 _fabX = ((_fabX ?? fabX) + details.delta.dx).clamp(8.0, maxX);
@@ -576,6 +579,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
               ),
             ),
           ),
+        ),
         ),
       ],
     );

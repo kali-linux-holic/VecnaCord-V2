@@ -213,6 +213,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
                 token: widget.token,
                 onLogout: widget.onLogout,
                 guildName: _guildName,
+                gateway: widget.gateway,
                 onSessionToken: widget.onSessionToken,
               ),
             ),

@@ -46,9 +46,91 @@ jobs:
             fi
           done
 
+      - name: Configure persistent release signing
+        working-directory: app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret configured; using default debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/vecna-release.p12
+          keytool -list -storetype PKCS12 -keystore android/app/vecna-release.p12 -storepass "$KEYSTORE_PASS"
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=vecna-release.p12
+          EOF
+          python3 - <<'PY'
+          import os, re
+          if os.path.exists("android/app/build.gradle.kts"):
+              p = "android/app/build.gradle.kts"
+              s = open(p).read()
+              header = "import java.util.Properties\nimport java.io.FileInputStream\n\n"
+              if "import java.util.Properties" not in s:
+                  s = header + s
+              cfg = '''    signingConfigs {
+                  create("release") {
+                      val props = Properties()
+                      val propsFile = rootProject.file("key.properties")
+                      if (propsFile.exists()) {
+                          props.load(FileInputStream(propsFile))
+                          storeFile = file(props.getProperty("storeFile"))
+                          storePassword = props.getProperty("storePassword")
+                          keyAlias = props.getProperty("keyAlias")
+                          keyPassword = props.getProperty("keyPassword")
+                          storeType = "PKCS12"
+                      }
+                  }
+              }
+              buildTypes {'''
+              assert "    buildTypes {" in s
+              s = s.replace("    buildTypes {", cfg, 1)
+              s = s.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("release")')
+              assert 'signingConfigs.getByName("release")' in s, "Release signingConfig not wired"
+              open(p, "w").write(s)
+              print("Configured Kotlin DSL release signing:", p)
+          elif os.path.exists("android/app/build.gradle"):
+              p = "android/app/build.gradle"
+              s = open(p).read()
+              cfg = '''    signingConfigs {
+                  release {
+                      def props = new java.util.Properties()
+                      def propsFile = rootProject.file("key.properties")
+                      if (propsFile.exists()) {
+                          props.load(new java.io.FileInputStream(propsFile))
+                          storeFile file(props["storeFile"])
+                          storePassword props["storePassword"]
+                          keyAlias props["keyAlias"]
+                          keyPassword props["keyPassword"]
+                          storeType "PKCS12"
+                      }
+                  }
+              }
+              buildTypes {'''
+              assert "    buildTypes {" in s
+              s = s.replace("    buildTypes {", cfg, 1)
+              s = re.sub(r'signingConfigs\.debug\b', 'signingConfigs.release', s)
+              s = s.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("release")')
+              assert ("signingConfigs.release" in s or 'signingConfigs.getByName("release")' in s), "Release signingConfig not wired"
+              open(p, "w").write(s)
+              print("Configured Groovy release signing:", p)
+          else:
+              raise RuntimeError("No build.gradle or build.gradle.kts found")
+          PY
+
       - name: Get dependencies
         working-directory: app
         run: flutter pub get
+
+      - name: Run unit tests
+        working-directory: app
+        run: flutter test
 
       - name: Build release APK
         working-directory: app
@@ -56,7 +138,9 @@ jobs:
 
       - name: Collect APK
         working-directory: app
-        run: cp build/app/outputs/flutter-apk/app-release.apk VecnaCord-Android.apk
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk VecnaCord-Android.apk
+          keytool -printcert -jarfile VecnaCord-Android.apk | head -n 12
 
       - uses: actions/upload-artifact@v4
         with:

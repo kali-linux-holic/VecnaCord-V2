@@ -3,14 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
-    show CookieManager, WebUri;
+    show
+        CookieManager,
+        HeadlessInAppWebView,
+        InAppWebViewController,
+        InAppWebViewSettings,
+        URLRequest,
+        WebUri;
 
 import 'discord_helpers.dart';
 
 /// Minimal Discord REST client for the native Android UI.
 ///
-/// Uses the same user token and WebView cookies the web client uses:
-/// `Authorization: <token>` with no `Bearer` prefix.
+/// On Android, executes requests inside a lightweight Chromium
+/// `HeadlessInAppWebView` (`https://discord.com/robots.txt`) whenever ready so
+/// TLS/HTTP2 fingerprints and WebView cookies match Discord Web natively,
+/// falling back cleanly to `dart:io` `HttpClient` if needed.
 class DiscordApiException implements Exception {
   const DiscordApiException(this.statusCode, this.body);
 
@@ -28,6 +36,13 @@ class DiscordApi {
 
   final String token;
   final HttpClient _client = HttpClient();
+
+  HeadlessInAppWebView? _headless;
+  InAppWebViewController? _headlessCtrl;
+  Completer<void>? _headlessReady;
+  bool _headlessReadyDone = false;
+  bool _headlessFailed = false;
+  bool _disposed = false;
 
   static const Duration _requestTimeout = Duration(seconds: 20);
   static const String _base = 'https://discord.com/api/v9';
@@ -68,20 +83,143 @@ class DiscordApi {
     }
   }
 
+  Future<void> _ensureHeadless() async {
+    if (_disposed || !Platform.isAndroid || _headlessFailed || _headless != null) {
+      return;
+    }
+    final completer = Completer<void>();
+    _headlessReady = completer;
+    try {
+      final hv = HeadlessInAppWebView(
+        initialUrlRequest:
+            URLRequest(url: WebUri('https://discord.com/robots.txt')),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          domStorageEnabled: true,
+          thirdPartyCookiesEnabled: true,
+          sharedCookiesEnabled: true,
+          userAgent: _ua,
+        ),
+        onLoadStop: (controller, url) {
+          if (_disposed) return;
+          _headlessCtrl = controller;
+          _headlessReadyDone = true;
+          if (!completer.isCompleted) completer.complete();
+        },
+        onReceivedError: (controller, request, error) {
+          if (request.isForMainFrame ?? false) {
+            _headlessFailed = true;
+            if (!completer.isCompleted) completer.complete();
+          }
+        },
+      );
+      _headless = hv;
+      await hv.run();
+    } catch (_) {
+      _headlessFailed = true;
+      if (!completer.isCompleted) completer.complete();
+    }
+  }
+
+  Future<Map<String, dynamic>?> _viaHeadless(
+    String method,
+    String path,
+    String superProps, {
+    Map<String, dynamic>? body,
+  }) async {
+    if (_disposed || !Platform.isAndroid || _headlessFailed) return null;
+    if (!_headlessReadyDone) {
+      unawaited(_ensureHeadless());
+      try {
+        await _headlessReady?.future.timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
+    final ctrl = _headlessCtrl;
+    if (!_headlessReadyDone || ctrl == null) return null;
+
+    try {
+      final result = await ctrl
+          .callAsyncJavaScript(
+            functionBody: r'''
+              const hdrs = {
+                'Authorization': tok,
+                'X-Super-Properties': sp,
+                'X-Discord-Locale': 'en-US',
+                'X-Discord-Timezone': (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+                'Accept': '*/*'
+              };
+              if (bodyStr) hdrs['Content-Type'] = 'application/json';
+              const res = await fetch('https://discord.com/api/v9' + reqPath, {
+                method: reqMethod,
+                credentials: 'include',
+                headers: hdrs,
+                body: bodyStr || undefined
+              });
+              const txt = await res.text();
+              return { status: res.status, text: txt };
+            ''',
+            arguments: <String, dynamic>{
+              'tok': token,
+              'sp': superProps,
+              'reqMethod': method,
+              'reqPath': path,
+              'bodyStr': body == null ? '' : jsonEncode(body),
+            },
+          )
+          .timeout(_requestTimeout);
+      if (result == null || result.error != null || result.value is! Map) {
+        return null;
+      }
+      return Map<String, dynamic>.from(result.value as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<dynamic> _request(
     String method,
     String path, {
     Map<String, dynamic>? body,
     bool retry = true,
   }) async {
+    final buildNumber = await getLiveDiscordBuildNumber();
+    final superProps = _superProperties(buildNumber);
+
+    final webRes = await _viaHeadless(method, path, superProps, body: body);
+    if (webRes != null) {
+      final status = (webRes['status'] is num)
+          ? (webRes['status'] as num).toInt()
+          : 500;
+      final text = webRes['text']?.toString() ?? '';
+      if (status == 429 && retry) {
+        double wait = 1.5;
+        try {
+          final decoded = jsonDecode(text);
+          if (decoded is Map && decoded['retry_after'] is num) {
+            wait = (decoded['retry_after'] as num).toDouble();
+          }
+        } catch (_) {}
+        if (wait <= 10.0) {
+          await Future<void>.delayed(
+            Duration(milliseconds: (wait * 1000).ceil() + 150),
+          );
+          return _request(method, path, body: body, retry: false);
+        }
+      }
+      if (status < 200 || status >= 300) {
+        throw DiscordApiException(status, text);
+      }
+      if (text.trim().isEmpty) return null;
+      return jsonDecode(text);
+    }
+
     final uri = Uri.parse('$_base$path');
     final cookieHeader = await _cookieHeader();
-    final buildNumber = await getLiveDiscordBuildNumber();
     final request =
         await _client.openUrl(method, uri).timeout(_requestTimeout);
     request.headers.set('Authorization', token);
     request.headers.set('User-Agent', _ua);
-    request.headers.set('X-Super-Properties', _superProperties(buildNumber));
+    request.headers.set('X-Super-Properties', superProps);
     request.headers.set('X-Discord-Locale', 'en-US');
     request.headers.set('X-Discord-Timezone', 'UTC');
     request.headers.set(
@@ -207,5 +345,13 @@ class DiscordApi {
         .toList();
   }
 
-  void dispose() => _client.close(force: true);
+  void dispose() {
+    _disposed = true;
+    try {
+      _headless?.dispose();
+    } catch (_) {}
+    _headless = null;
+    _headlessCtrl = null;
+    _client.close(force: true);
+  }
 }

@@ -232,6 +232,7 @@ class _PhoneShellState extends State<PhoneShell> {
         token: widget.token,
         onLogout: widget.onLogout,
         onRefresh: () => _load(showSpinner: false),
+        gateway: _gateway,
         onSessionToken: widget.onSessionToken,
       ),
       YouScreen(
@@ -243,41 +244,52 @@ class _PhoneShellState extends State<PhoneShell> {
       ),
     ];
 
-    return Scaffold(
-      backgroundColor: vecnaBg,
-      body: Stack(
-        children: [
-          IndexedStack(index: _tab, children: pages),
-          VecnaLoudOverlay(
-            token: widget.token,
-            onLogout: widget.onLogout,
-          ),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
-        backgroundColor: vecnaSurface,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: vecnaBlurple.withValues(alpha: 0.22),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.grid_view_rounded),
-            selectedIcon: Icon(Icons.grid_view_rounded, color: vecnaBlurple),
-            label: 'Servers',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline_rounded),
-            selectedIcon:
-                Icon(Icons.chat_bubble_rounded, color: vecnaBlurple),
-            label: 'Messages',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded, color: vecnaBlurple),
-            label: 'You',
-          ),
-        ],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tab != 0) {
+          setState(() => _tab = 0);
+        } else {
+          widget.onOpenHub?.call();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: vecnaBg,
+        body: Stack(
+          children: [
+            IndexedStack(index: _tab, children: pages),
+            VecnaLoudOverlay(
+              token: widget.token,
+              onLogout: widget.onLogout,
+            ),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (index) => setState(() => _tab = index),
+          backgroundColor: vecnaSurface,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: vecnaBlurple.withValues(alpha: 0.22),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.grid_view_rounded),
+              selectedIcon: Icon(Icons.grid_view_rounded, color: vecnaBlurple),
+              label: 'Servers',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.chat_bubble_outline_rounded),
+              selectedIcon:
+                  Icon(Icons.chat_bubble_rounded, color: vecnaBlurple),
+              label: 'Messages',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded, color: vecnaBlurple),
+              label: 'You',
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -21,12 +21,17 @@ class DiscordGatewayService {
 
   WebSocket? _socket;
   Timer? _heartbeat;
+  Timer? _reconnectTimer;
   int? _lastSeq;
   bool _connecting = false;
   bool _disposed = false;
   bool _ready = false;
   bool _authFailed = false;
   Completer<void> _readyCompleter = Completer<void>();
+
+  final StreamController<Map<String, dynamic>> _messageController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get messageStream => _messageController.stream;
 
   Map<String, dynamic>? _readyUser;
   List<Map<String, dynamic>> _readyGuilds = <Map<String, dynamic>>[];
@@ -106,6 +111,14 @@ class DiscordGatewayService {
       _authFailed = true;
     }
     _completeReady();
+    if (!_disposed && !_authFailed) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = Timer(const Duration(seconds: 3), () {
+        if (!_disposed && !_authFailed) {
+          unawaited(connect());
+        }
+      });
+    }
   }
 
   void _sendPayload(Map<String, dynamic> payload) {
@@ -196,6 +209,10 @@ class DiscordGatewayService {
           _upsertChannel(Map<String, dynamic>.from(d));
         } else if (event == 'CHANNEL_DELETE') {
           _removeChannel(Map<String, dynamic>.from(d));
+        } else if (event == 'MESSAGE_CREATE') {
+          if (!_messageController.isClosed) {
+            _messageController.add(Map<String, dynamic>.from(d));
+          }
         }
       }
     } catch (_) {}
@@ -322,6 +339,8 @@ class DiscordGatewayService {
   }
 
   void resetForNewToken() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _heartbeat?.cancel();
     _heartbeat = null;
     try {
@@ -343,6 +362,8 @@ class DiscordGatewayService {
 
   void dispose() {
     _disposed = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _heartbeat?.cancel();
     _heartbeat = null;
     try {
@@ -350,5 +371,8 @@ class DiscordGatewayService {
     } catch (_) {}
     _socket = null;
     _completeReady();
+    if (!_messageController.isClosed) {
+      _messageController.close();
+    }
   }
 }

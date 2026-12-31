@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/discord_api.dart';
+import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'discord_web_screen.dart';
@@ -17,6 +18,7 @@ class ChatScreen extends StatefulWidget {
     required this.token,
     required this.onLogout,
     this.guildName,
+    this.gateway,
     this.onSessionToken,
   });
 
@@ -25,6 +27,7 @@ class ChatScreen extends StatefulWidget {
   final String token;
   final Future<void> Function() onLogout;
   final String? guildName;
+  final DiscordGatewayService? gateway;
   final ValueChanged<String>? onSessionToken;
 
   @override
@@ -37,6 +40,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   List<Map<String, dynamic>> _messages = <Map<String, dynamic>>[];
   Timer? _timer;
+  StreamSubscription<Map<String, dynamic>>? _msgSub;
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -73,14 +77,26 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _scroll.addListener(_onScroll);
     _load();
+    _msgSub = widget.gateway?.messageStream.listen((msg) {
+      if (!mounted) return;
+      if (msg['channel_id']?.toString() != _channelId) return;
+      final id = msg['id']?.toString() ?? '';
+      if (id.isEmpty || _messages.any((m) => m['id']?.toString() == id)) return;
+      final atBottom = !_scroll.hasClients || _scroll.position.pixels < 120;
+      setState(() {
+        _messages = <Map<String, dynamic>>[msg, ..._messages];
+      });
+      if (atBottom) _scrollToBottom();
+    });
     _timer = Timer.periodic(
-      const Duration(seconds: 4),
+      const Duration(seconds: 12),
       (_) => _poll(),
     );
   }
 
   @override
   void dispose() {
+    _msgSub?.cancel();
     _timer?.cancel();
     _scroll.removeListener(_onScroll);
     _controller.dispose();
@@ -735,6 +751,7 @@ class _AttachmentView extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 260, maxHeight: 300),
             child: Image.network(
               imageUrl,
+              cacheWidth: 720,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) =>
                   _FileCard(filename: filename, url: imageUrl),
@@ -861,6 +878,7 @@ class _EmbedView extends StatelessWidget {
                     const BoxConstraints(maxWidth: 260, maxHeight: 220),
                 child: Image.network(
                   imageUrl,
+                  cacheWidth: 720,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),

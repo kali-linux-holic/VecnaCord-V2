@@ -5,7 +5,7 @@
 ;   ISCC.exe installer\vecnacord.iss
 
 #define MyAppName "VecnaCord"
-#define MyAppVersion "2.1.4"
+#define MyAppVersion "2.1.5"
 #define MyAppPublisher "VecnaCord"
 #define MyAppURL "https://github.com/kali-linux-holic/VecnaCord-V2"
 #define MyAppExeName "VecnaCord.exe"
