@@ -211,7 +211,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
               if (url != null && _isAllowedWebHost(url.host)) {
                 await controller.loadUrl(urlRequest: URLRequest(url: url));
               }
-              return true;
+              return false;
             },
             onPermissionRequest: _onPermissionRequest,
             shouldOverrideUrlLoading: (controller, navigationAction) async {

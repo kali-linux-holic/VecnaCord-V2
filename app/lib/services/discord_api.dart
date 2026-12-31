@@ -33,7 +33,7 @@ class DiscordApi {
   static const String _base = 'https://discord.com/api/v9';
   static const String _ua = kAndroidChromeUserAgent;
 
-  String get _superProperties {
+  String _superProperties(int buildNumber) {
     final data = <String, dynamic>{
       'os': 'Android',
       'browser': 'Chrome',
@@ -47,7 +47,7 @@ class DiscordApi {
       'referrer_current': '',
       'referring_domain_current': '',
       'release_channel': 'stable',
-      'client_build_number': 495000,
+      'client_build_number': buildNumber,
     };
     return base64Encode(utf8.encode(jsonEncode(data)));
   }
@@ -76,11 +76,12 @@ class DiscordApi {
   }) async {
     final uri = Uri.parse('$_base$path');
     final cookieHeader = await _cookieHeader();
+    final buildNumber = await getLiveDiscordBuildNumber();
     final request =
         await _client.openUrl(method, uri).timeout(_requestTimeout);
     request.headers.set('Authorization', token);
     request.headers.set('User-Agent', _ua);
-    request.headers.set('X-Super-Properties', _superProperties);
+    request.headers.set('X-Super-Properties', _superProperties(buildNumber));
     request.headers.set('X-Discord-Locale', 'en-US');
     request.headers.set('X-Discord-Timezone', 'UTC');
     request.headers.set(

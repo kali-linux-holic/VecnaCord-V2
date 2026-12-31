@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const String kCurrentVersion = '2.1.3';
-const int kCurrentBuildNumber = 15;
+const String kCurrentVersion = '2.1.4';
+const int kCurrentBuildNumber = 16;
 
 const String kVersionManifestUrl =
     'https://raw.githubusercontent.com/kali-linux-holic/VecnaCord-V2/main/version.json';

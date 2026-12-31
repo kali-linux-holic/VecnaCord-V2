@@ -14,6 +14,10 @@ void main() {
         sanitizeToken(" 'abc1234567890.defg.hijklmnop' "),
         'abc1234567890.defg.hijklmnop',
       );
+      expect(
+        sanitizeToken('Authorization: "Bearer abc1234567890.defg.hijklmnop"'),
+        'abc1234567890.defg.hijklmnop',
+      );
     });
 
     test('validates plausible Discord tokens', () {

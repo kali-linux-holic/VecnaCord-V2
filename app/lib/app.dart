@@ -1,10 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'services/custom_sets_store.dart';
-import 'services/discord_api.dart';
 import 'services/discord_helpers.dart';
 import 'services/security_lock.dart';
 import 'services/token_store.dart';
@@ -74,28 +74,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
       token = null;
     }
 
-    if (Platform.isAndroid && token != null && token.isNotEmpty) {
-      final api = DiscordApi(token);
-      try {
-        await api.getMe().timeout(const Duration(seconds: 6));
-      } on DiscordApiException catch (e) {
-        if (e.statusCode == 401) {
-          token = null;
-          try {
-            await _store.clear();
-          } catch (_) {}
-          try {
-            await CookieManager.instance().deleteAllCookies();
-          } catch (_) {}
-          try {
-            await WebStorageManager.instance().deleteAllData();
-          } catch (_) {}
-        }
-      } catch (_) {
-      } finally {
-        api.dispose();
-      }
-    }
+    unawaited(getLiveDiscordBuildNumber());
 
     final sets = await _setsStore.readAll();
     final hasPin = await _lockStore.hasPin();

@@ -25,6 +25,7 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
   Timer? _spinnerSafety;
   bool _captured = false;
   bool _loading = true;
+  bool _desktopMode = false;
 
   static const String _captureScript = r'''
 (function () {
@@ -32,9 +33,67 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
   if (window.__vecnaAuthWatcher) return;
   window.__vecnaAuthWatcher = true;
 
+  var capturedToken = '';
+
+  function normalizeTok(v) {
+    return String(v || '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  // Capture token the instant Discord stores it (even if Discord clears localStorage afterwards).
+  try {
+    var proto = window.Storage && window.Storage.prototype;
+    if (proto && proto.setItem) {
+      var origSetItem = proto.setItem;
+      proto.setItem = function (k, v) {
+        if (String(k) === 'token') {
+          var clean = normalizeTok(v);
+          if (clean.length > 20 && clean.indexOf('.') !== -1) capturedToken = clean;
+        }
+        return origSetItem.apply(this, arguments);
+      };
+    }
+  } catch (eSet) {}
+
+  // Capture first-party Discord Authorization header as fallback for modern memory-only builds.
+  try {
+    if (typeof window.fetch === 'function') {
+      var origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        try {
+          var url = typeof input === 'string' ? input : (input && input.url) || '';
+          if (url.indexOf('/api/') !== -1 && init && init.headers) {
+            var h = init.headers;
+            var auth = typeof h.get === 'function' ? h.get('Authorization') : (h.Authorization || h.authorization);
+            var cleanAuth = normalizeTok(auth);
+            if (cleanAuth.length > 20 && cleanAuth.indexOf('.') !== -1 && cleanAuth.indexOf(' ') === -1) {
+              capturedToken = cleanAuth;
+            }
+          }
+        } catch (eF) {}
+        return origFetch.apply(this, arguments);
+      };
+    }
+    var XHR = window.XMLHttpRequest;
+    if (XHR && XHR.prototype && XHR.prototype.setRequestHeader) {
+      var origSetHeader = XHR.prototype.setRequestHeader;
+      XHR.prototype.setRequestHeader = function (name, value) {
+        try {
+          if (String(name).toLowerCase() === 'authorization') {
+            var cleanX = normalizeTok(value);
+            if (cleanX.length > 20 && cleanX.indexOf('.') !== -1 && cleanX.indexOf(' ') === -1) {
+              capturedToken = cleanX;
+            }
+          }
+        } catch (eX) {}
+        return origSetHeader.apply(this, arguments);
+      };
+    }
+  } catch (eNet) {}
+
   function readToken() {
+    if (capturedToken && capturedToken.length > 20) return capturedToken;
     try {
-      var direct = window.localStorage.getItem('token');
+      var direct = normalizeTok(window.localStorage.getItem('token'));
       if (direct && direct.length > 20) return direct;
     } catch (e) {}
     try {
@@ -44,7 +103,7 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
         frame.style.display = 'none';
         parent.appendChild(frame);
         var val = '';
-        try { val = frame.contentWindow.localStorage.getItem('token') || ''; } catch (e2) {}
+        try { val = normalizeTok(frame.contentWindow.localStorage.getItem('token') || ''); } catch (e2) {}
         frame.remove();
         if (val && val.length > 20) return val;
       }
@@ -54,15 +113,20 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
 
   var channelsSeenAt = 0;
 
+  function isLoggedInRoute() {
+    var p = (location.pathname || '').toLowerCase();
+    return p.indexOf('/channels') === 0 || p.indexOf('/app') === 0;
+  }
+
   function tryReport() {
-    if (location.pathname.indexOf('/channels') !== 0) {
+    if (!isLoggedInRoute()) {
       channelsSeenAt = 0;
       return;
     }
     if (!channelsSeenAt) channelsSeenAt = Date.now();
-    // Allow Discord's web app ~1.1s on /channels to finalize session cookies
+    // Allow Discord's web app ~900ms on /channels to finalize session cookies
     // before popping the auth WebView.
-    if (Date.now() - channelsSeenAt < 1100) return;
+    if (Date.now() - channelsSeenAt < 900) return;
     var raw = readToken();
     if (!raw) return;
     try {
@@ -73,7 +137,7 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
     } catch (e) {}
   }
 
-  setInterval(tryReport, 700);
+  setInterval(tryReport, 600);
 })();
 ''';
 
@@ -105,12 +169,42 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
     } catch (_) {}
     await widget.onToken(clean);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  String _desktopChromeUserAgent() =>
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36';
+
+  Future<void> _toggleDesktopMode() async {
+    final next = !_desktopMode;
+    setState(() {
+      _desktopMode = next;
+      _loading = true;
+    });
+    final web = _web;
+    if (web != null) {
+      await web.setSettings(
+        settings: InAppWebViewSettings(
+          userAgent: next
+              ? _desktopChromeUserAgent()
+              : (Platform.isAndroid ? kAndroidChromeUserAgent : null),
+          preferredContentMode: next
+              ? UserPreferredContentMode.DESKTOP
+              : UserPreferredContentMode.RECOMMENDED,
+        ),
+      );
+      await web.reload();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final androidUserAgent = Platform.isAndroid ? kAndroidChromeUserAgent : null;
+    final initialUa = _desktopMode
+        ? _desktopChromeUserAgent()
+        : (Platform.isAndroid ? kAndroidChromeUserAgent : null);
 
     return Scaffold(
       backgroundColor: vecnaBg,
@@ -122,6 +216,15 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         actions: [
+          IconButton(
+            tooltip: _desktopMode ? 'Switch to Mobile View' : 'Switch to Desktop View (QR / Passkey)',
+            onPressed: _toggleDesktopMode,
+            icon: Icon(
+              _desktopMode
+                  ? Icons.phone_android_rounded
+                  : Icons.desktop_windows_rounded,
+            ),
+          ),
           IconButton(
             tooltip: 'Reload',
             onPressed: () => _web?.reload(),
@@ -145,16 +248,19 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
                       databaseEnabled: true,
                       javaScriptCanOpenWindowsAutomatically: true,
                       supportMultipleWindows: true,
+                      useHybridComposition: true,
+                      useShouldOverrideUrlLoading: true,
+                      mediaPlaybackRequiresUserGesture: false,
                       allowFileAccess: false,
                       allowContentAccess: false,
                       thirdPartyCookiesEnabled: true,
                       sharedCookiesEnabled: true,
-                      userAgent: androidUserAgent,
+                      userAgent: initialUa,
                     ),
                     initialUserScripts: UnmodifiableListView<UserScript>([
                       UserScript(
                         source: _captureScript,
-                        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+                        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                         forMainFrameOnly: true,
                       ),
                     ]),
@@ -183,12 +289,25 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
                             : PermissionResponseAction.DENY,
                       );
                     },
+                    shouldOverrideUrlLoading: (controller, navigationAction) async {
+                      final uri = navigationAction.request.url;
+                      if (uri == null) return NavigationActionPolicy.ALLOW;
+                      final scheme = uri.scheme.toLowerCase();
+                      if (scheme == 'https' ||
+                          scheme == 'http' ||
+                          scheme == 'about' ||
+                          scheme == 'blob' ||
+                          scheme == 'data') {
+                        return NavigationActionPolicy.ALLOW;
+                      }
+                      return NavigationActionPolicy.CANCEL;
+                    },
                     onCreateWindow: (controller, createWindowAction) async {
                       final url = createWindowAction.request.url;
                       if (url != null) {
                         await controller.loadUrl(urlRequest: URLRequest(url: url));
                       }
-                      return true;
+                      return false;
                     },
                     onProgressChanged: (controller, progress) {
                       if (progress >= 35 && _loading && mounted) {

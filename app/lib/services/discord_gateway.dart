@@ -57,12 +57,15 @@ class DiscordGatewayService {
     }
   }
 
+  int _buildNumber = kDefaultDiscordBuildNumber;
+
   Future<void> connect() async {
     if (_disposed || _connecting || _socket != null || token.trim().isEmpty) {
       return;
     }
     _connecting = true;
     try {
+      _buildNumber = await getLiveDiscordBuildNumber();
       final cookies = await _cookieHeader();
       final headers = <String, dynamic>{
         'Origin': 'https://discord.com',
@@ -132,7 +135,7 @@ class DiscordGatewayService {
           'referrer_current': '',
           'referring_domain_current': '',
           'release_channel': 'stable',
-          'client_build_number': 495000,
+          'client_build_number': _buildNumber,
           'client_event_state': null,
         },
         'presence': <String, dynamic>{

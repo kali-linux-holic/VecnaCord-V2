@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 /// Shared Android Chrome User-Agent across WebView auth, shell, and REST client
@@ -6,14 +9,73 @@ const String kAndroidChromeUserAgent =
     'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36';
 
-/// Trims whitespace and strips matching surrounding quotes from pasted tokens
-/// (for example when copied directly from `localStorage.getItem("token")`).
+/// Current Discord web client_build_number fallback (updated dynamically when reachable).
+const int kDefaultDiscordBuildNumber = 700817;
+
+int _cachedBuildNumber = kDefaultDiscordBuildNumber;
+bool _buildLookupAttempted = false;
+
+/// Best-effort lookup of Discord's current live `client_build_number` from `/login`
+/// assets so REST & Gateway super-properties stay aligned with Discord updates.
+Future<int> getLiveDiscordBuildNumber() async {
+  if (_buildLookupAttempted) return _cachedBuildNumber;
+  _buildLookupAttempted = true;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+  try {
+    final req = await client
+        .getUrl(Uri.parse('https://discord.com/login'))
+        .timeout(const Duration(seconds: 4));
+    req.headers.set('User-Agent', kAndroidChromeUserAgent);
+    final res = await req.close().timeout(const Duration(seconds: 4));
+    if (res.statusCode == 200) {
+      final html = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 4));
+      final scriptMatches = RegExp(r'/assets/[a-zA-Z0-9._-]+\.js').allMatches(html).toList();
+      for (var i = scriptMatches.length - 1; i >= 0 && i >= scriptMatches.length - 6; i--) {
+        final assetPath = scriptMatches[i].group(0);
+        if (assetPath == null) continue;
+        try {
+          final aReq = await client
+              .getUrl(Uri.parse('https://discord.com$assetPath'))
+              .timeout(const Duration(seconds: 3));
+          aReq.headers.set('User-Agent', kAndroidChromeUserAgent);
+          final aRes = await aReq.close().timeout(const Duration(seconds: 3));
+          if (aRes.statusCode == 200) {
+            final js = await utf8.decoder.bind(aRes).join().timeout(const Duration(seconds: 4));
+            final bMatch = RegExp(r'"?buildNumber"?\s*:\s*"?([0-9]{5,7})"?').firstMatch(js);
+            if (bMatch != null) {
+              final parsed = int.tryParse(bMatch.group(1) ?? '');
+              if (parsed != null && parsed > 100000) {
+                _cachedBuildNumber = parsed;
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {
+  } finally {
+    client.close(force: true);
+  }
+  return _cachedBuildNumber;
+}
+
+/// Trims whitespace and strips accidental prefixes (`Authorization:`, `Bearer`,
+/// `Bot`) or matching surrounding quotes from pasted tokens.
 String sanitizeToken(String raw) {
   var token = raw.trim();
+  if (token.toLowerCase().startsWith('authorization:')) {
+    token = token.substring('authorization:'.length).trim();
+  }
   while (token.length >= 2 &&
       ((token.startsWith('"') && token.endsWith('"')) ||
           (token.startsWith("'") && token.endsWith("'")))) {
     token = token.substring(1, token.length - 1).trim();
+  }
+  if (token.toLowerCase().startsWith('bearer ')) {
+    token = token.substring('bearer '.length).trim();
+  } else if (token.toLowerCase().startsWith('bot ')) {
+    token = token.substring('bot '.length).trim();
   }
   return token;
 }
