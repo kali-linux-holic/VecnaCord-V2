@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.8",
-  "latestBuild": 20,
-  "minRequiredBuild": 20,
+  "latestVersion": "2.1.9",
+  "latestBuild": 21,
+  "minRequiredBuild": 21,
   "forceUpdate": true,
-  "notes": "Update v2.1.8: Fix persistent mobile 401 error with shared pre-warmed Chromium REST + Gateway WebSocket bridge, login token pre-validation, and instant Re-login / Full Discord auto-reload.",
+  "notes": "Update v2.1.9: Eliminate mobile 401 session revocation on Gmail/Passkey logins by deferring Chromium bridge warmup until Activity mount, adding timeout recovery, removing non-browser TLS fallbacks, and clearing stale session cookies on re-login.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
