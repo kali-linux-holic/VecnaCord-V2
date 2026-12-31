@@ -288,14 +288,12 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                   javaScriptCanOpenWindowsAutomatically: true,
                   supportMultipleWindows: true,
                   useHybridComposition: true,
-                  useWideViewPort: Platform.isAndroid,
-                  loadWithOverviewMode: Platform.isAndroid,
+                  useWideViewPort: false,
+                  loadWithOverviewMode: false,
                   supportZoom: true,
                   builtInZoomControls: Platform.isAndroid,
                   displayZoomControls: false,
-                  preferredContentMode: Platform.isAndroid
-                      ? UserPreferredContentMode.DESKTOP
-                      : UserPreferredContentMode.RECOMMENDED,
+                  preferredContentMode: UserPreferredContentMode.RECOMMENDED,
                   // Disable CDP Fetch.requestPaused interception on Windows so
                   // redirects, iframes, and Service Workers never deadlock.
                   useShouldOverrideUrlLoading: Platform.isAndroid,

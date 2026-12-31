@@ -1167,7 +1167,9 @@ const String _script = r'''
         });
       }
       var tunedConstraints = sanitizeAudioConstraints(constraints);
-      return origGetUserMedia(tunedConstraints).then(function (stream) {
+      return origGetUserMedia(tunedConstraints).catch(function () {
+        return origGetUserMedia(constraints);
+      }).then(function (stream) {
         var wantsAudio = !!(constraints && constraints.audio);
         if (!wantsAudio) return stream;
         try {
