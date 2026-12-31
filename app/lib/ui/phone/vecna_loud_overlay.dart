@@ -143,6 +143,7 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
   Future<void> _saveSettings() async {
     try {
       final payload = <String, dynamic>{
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
         'mic': _mic,
         'makeup': _makeup,
         'bass': _bass,
@@ -337,11 +338,11 @@ class _VecnaLoudOverlayState extends State<VecnaLoudOverlay> {
                                 ),
                               ),
                               child: const Text(
-                                '🎙 OPEN VC / LIVE MIC PREVIEW',
+                                '🎙 OPEN DM / GC / SERVER VC (LOUD)',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 10.2,
                                   fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.9,
+                                  letterSpacing: 0.7,
                                 ),
                               ),
                             ),

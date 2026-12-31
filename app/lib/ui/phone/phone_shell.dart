@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../services/discord_api.dart';
+import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'discord_web_screen.dart';
@@ -29,6 +32,7 @@ class PhoneShell extends StatefulWidget {
 
 class _PhoneShellState extends State<PhoneShell> {
   late DiscordApi _api = DiscordApi(widget.token);
+  late DiscordGatewayService _gateway = DiscordGatewayService(widget.token);
 
   Map<String, dynamic>? _me;
   List<Map<String, dynamic>> _guilds = <Map<String, dynamic>>[];
@@ -40,6 +44,7 @@ class _PhoneShellState extends State<PhoneShell> {
   @override
   void initState() {
     super.initState();
+    unawaited(_gateway.connect());
     _load();
   }
 
@@ -49,11 +54,15 @@ class _PhoneShellState extends State<PhoneShell> {
     if (widget.token != oldWidget.token) {
       _api.dispose();
       _api = DiscordApi(widget.token);
+      _gateway.dispose();
+      _gateway = DiscordGatewayService(widget.token);
+      unawaited(_gateway.connect());
     }
   }
 
   @override
   void dispose() {
+    _gateway.dispose();
     _api.dispose();
     super.dispose();
   }
@@ -65,6 +74,7 @@ class _PhoneShellState extends State<PhoneShell> {
         _error = null;
       });
     }
+    unawaited(_gateway.connect());
     try {
       final results = await Future.wait<dynamic>([
         _api.getMe(),
@@ -85,7 +95,24 @@ class _PhoneShellState extends State<PhoneShell> {
         _error = null;
       });
     } catch (error) {
+      // If REST returns 401/network issue, fall back to Discord Gateway READY payload.
+      await _gateway.waitUntilReady();
       if (!mounted) return;
+      if (_gateway.readyUser != null) {
+        final dms = sortDmChannels(
+          _gateway.readyDms
+              .where((c) => c['type'] == 1 || c['type'] == 3)
+              .toList(),
+        );
+        setState(() {
+          _me = _gateway.readyUser;
+          _guilds = _gateway.readyGuilds;
+          _dms = dms;
+          _loading = false;
+          _error = null;
+        });
+        return;
+      }
       setState(() {
         _error = _friendlyError(error);
         _loading = false;
@@ -196,6 +223,7 @@ class _PhoneShellState extends State<PhoneShell> {
         token: widget.token,
         onLogout: widget.onLogout,
         onRefresh: () => _load(showSpinner: false),
+        gateway: _gateway,
         onSessionToken: widget.onSessionToken,
       ),
       DmsScreen(

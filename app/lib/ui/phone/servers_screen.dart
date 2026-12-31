@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/discord_api.dart';
+import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'channels_screen.dart';
@@ -15,6 +16,7 @@ class ServersScreen extends StatelessWidget {
     required this.token,
     required this.onLogout,
     required this.onRefresh,
+    this.gateway,
     this.onSessionToken,
   });
 
@@ -24,6 +26,7 @@ class ServersScreen extends StatelessWidget {
   final String token;
   final Future<void> Function() onLogout;
   final Future<void> Function() onRefresh;
+  final DiscordGatewayService? gateway;
   final ValueChanged<String>? onSessionToken;
 
   @override
@@ -118,6 +121,7 @@ class ServersScreen extends StatelessWidget {
                             guild: guild,
                             token: token,
                             onLogout: onLogout,
+                            gateway: gateway,
                             onSessionToken: onSessionToken,
                           ),
                         ),

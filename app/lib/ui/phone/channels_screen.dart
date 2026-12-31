@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/discord_api.dart';
+import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'chat_screen.dart';
@@ -14,6 +15,7 @@ class ChannelsScreen extends StatefulWidget {
     required this.guild,
     required this.token,
     required this.onLogout,
+    this.gateway,
     this.onSessionToken,
   });
 
@@ -21,6 +23,7 @@ class ChannelsScreen extends StatefulWidget {
   final Map<String, dynamic> guild;
   final String token;
   final Future<void> Function() onLogout;
+  final DiscordGatewayService? gateway;
   final ValueChanged<String>? onSessionToken;
 
   @override
@@ -51,7 +54,10 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       });
     }
     try {
-      final channels = await widget.api.getGuildChannels(_guildId);
+      final gwChannels = await widget.gateway?.getGuildChannels(_guildId);
+      final channels = (gwChannels != null && gwChannels.isNotEmpty)
+          ? gwChannels
+          : await widget.api.getGuildChannels(_guildId);
       if (!mounted) return;
       setState(() {
         _channels = channels;

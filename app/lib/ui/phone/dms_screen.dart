@@ -4,6 +4,7 @@ import '../../services/discord_api.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
 import 'chat_screen.dart';
+import 'discord_web_screen.dart';
 import 'phone_widgets.dart';
 
 class DmsScreen extends StatelessWidget {
@@ -100,9 +101,36 @@ class DmsScreen extends StatelessWidget {
                         fontSize: 12,
                       ),
                     ),
-                    trailing: const Icon(
-                      Icons.chevron_right_rounded,
-                      color: vecnaMuted,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: isGroup ? 'Group VC (Loud)' : 'Voice Call (Loud)',
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DiscordWebScreen(
+                                  token: token,
+                                  title: '$title · VC (Loud)',
+                                  initialUrl:
+                                      'https://discord.com/channels/@me/${channel['id']}',
+                                  onLogout: onLogout,
+                                  onSessionToken: onSessionToken,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.call_rounded,
+                            color: Color(0xFF23A55A),
+                            size: 21,
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: vecnaMuted,
+                        ),
+                      ],
                     ),
                     onTap: () {
                       Navigator.of(context).push(

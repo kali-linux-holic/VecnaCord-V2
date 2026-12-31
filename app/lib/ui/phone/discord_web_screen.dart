@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../services/custom_sets_store.dart';
 import '../../theme.dart';
@@ -28,30 +31,52 @@ class DiscordWebScreen extends StatefulWidget {
 }
 
 class _DiscordWebScreenState extends State<DiscordWebScreen> {
+  static const _loudStorageKey = 'vecnacord_loud_settings_v4';
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
   InAppWebViewController? _web;
   List<Map<String, dynamic>>? _loadedSets;
+  Map<String, dynamic>? _loudSettings;
+  bool _ready = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.customSets != null) {
-      _loadedSets = widget.customSets;
-    } else {
-      _loadSets();
-    }
+    _loadState();
   }
 
-  Future<void> _loadSets() async {
-    final sets = await CustomSetsStore().readAll();
+  Future<void> _loadState() async {
+    List<Map<String, dynamic>> sets;
+    if (widget.customSets != null) {
+      sets = widget.customSets!;
+    } else {
+      final readSets = await CustomSetsStore().readAll();
+      sets = readSets.map((s) => s.toJson()).toList();
+    }
+    Map<String, dynamic>? loudMap;
+    try {
+      final raw = await _storage.read(key: _loudStorageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          loudMap = Map<String, dynamic>.from(decoded);
+        }
+      }
+    } catch (_) {}
+
     if (!mounted) return;
     setState(() {
-      _loadedSets = sets.map((s) => s.toJson()).toList();
+      _loadedSets = sets;
+      _loudSettings = loudMap;
+      _ready = true;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final sets = _loadedSets;
+    final sets = _loadedSets ?? const <Map<String, dynamic>>[];
     return Scaffold(
       backgroundColor: vecnaBg,
       appBar: AppBar(
@@ -81,13 +106,14 @@ class _DiscordWebScreenState extends State<DiscordWebScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: sets == null
+        child: !_ready
             ? const Center(child: CircularProgressIndicator(strokeWidth: 3))
             : DiscordWebView(
                 token: widget.token,
                 initialUrl: widget.initialUrl,
                 onLogout: widget.onLogout,
                 customSets: sets,
+                initialLoudSettings: _loudSettings,
                 onControllerReady: (controller) => _web = controller,
                 onSessionToken: widget.onSessionToken,
               ),

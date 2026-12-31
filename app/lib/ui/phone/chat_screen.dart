@@ -311,6 +311,17 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          if (_isDm)
+            IconButton(
+              tooltip: widget.channel['type'] == 3
+                  ? 'Group VC (Loud)'
+                  : 'Voice Call (Loud)',
+              onPressed: _openInDiscord,
+              icon: const Icon(
+                Icons.call_rounded,
+                color: Color(0xFF23A55A),
+              ),
+            ),
           IconButton(
             tooltip: 'Open in Discord',
             onPressed: _openInDiscord,

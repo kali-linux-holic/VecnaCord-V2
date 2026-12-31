@@ -15,13 +15,18 @@ import 'discord_helpers.dart';
 String buildDiscordInjection(
   String token, {
   List<Map<String, dynamic>> customSets = const <Map<String, dynamic>>[],
+  Map<String, dynamic>? initialLoudSettings,
 }) {
   final clean = sanitizeToken(token);
   final tokenB64 = base64Encode(utf8.encode(clean));
   final setsB64 = base64Encode(utf8.encode(jsonEncode(customSets)));
+  final nativeSettingsB64 = initialLoudSettings == null
+      ? ''
+      : base64Encode(utf8.encode(jsonEncode(initialLoudSettings)));
   return _script
       .replaceFirst('__TOKEN_B64__', tokenB64)
-      .replaceFirst('__CUSTOM_SETS_B64__', setsB64);
+      .replaceFirst('__CUSTOM_SETS_B64__', setsB64)
+      .replaceFirst('__NATIVE_SETTINGS_B64__', nativeSettingsB64);
 }
 
 const String _script = r'''
@@ -30,8 +35,10 @@ const String _script = r'''
 
   var TOKEN_B64 = '__TOKEN_B64__';
   var CUSTOM_SETS_B64 = '__CUSTOM_SETS_B64__';
+  var NATIVE_SETTINGS_B64 = '__NATIVE_SETTINGS_B64__';
   var TOKEN = '';
   var CUSTOM_SETS = [];
+  var NATIVE_SETTINGS = null;
   function decodeB64Utf8(b64) {
     if (!b64 || b64.indexOf('__') === 0) return '';
     var bin = atob(b64);
@@ -50,6 +57,13 @@ const String _script = r'''
       if (Array.isArray(parsedSets)) CUSTOM_SETS = parsedSets;
     }
   } catch (eSets) { CUSTOM_SETS = []; }
+  try {
+    var nativeJson = decodeB64Utf8(NATIVE_SETTINGS_B64);
+    if (nativeJson) {
+      var parsedNative = JSON.parse(nativeJson);
+      if (parsedNative && typeof parsedNative === 'object') NATIVE_SETTINGS = parsedNative;
+    }
+  } catch (eNS) { NATIVE_SETTINGS = null; }
 
   // ---------------------------------------------------------------------
   // 1. TOKEN LOGIN (ANTI-WIPE & MODERN DISCORD COMPATIBLE)
@@ -437,20 +451,34 @@ const String _script = r'''
   function loadSettings() {
     var s = {};
     for (var k in DEFAULTS) s[k] = DEFAULTS[k];
+    var webParsed = null;
     try {
       var raw = window.localStorage.getItem(SETTINGS_KEY);
       if (raw) {
         var p = JSON.parse(raw);
         if (p && typeof p === 'object') {
+          webParsed = p;
           for (var key in DEFAULTS) if (p[key] !== undefined) s[key] = p[key];
         }
       }
     } catch (e) {}
+    if (NATIVE_SETTINGS && typeof NATIVE_SETTINGS === 'object') {
+      var webTs = (webParsed && typeof webParsed.updatedAt === 'number') ? webParsed.updatedAt : 0;
+      var nativeTs = (typeof NATIVE_SETTINGS.updatedAt === 'number') ? NATIVE_SETTINGS.updatedAt : 0;
+      if (!webParsed || nativeTs >= webTs) {
+        for (var nk in DEFAULTS) {
+          if (NATIVE_SETTINGS[nk] !== undefined) s[nk] = NATIVE_SETTINGS[nk];
+        }
+      }
+    }
     return s;
   }
 
   function saveSettings() {
-    try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+    try {
+      settings.updatedAt = Date.now();
+      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (e) {}
   }
 
   var settings = loadSettings();
