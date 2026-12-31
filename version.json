@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.3",
-  "latestBuild": 15,
-  "minRequiredBuild": 15,
+  "latestVersion": "2.1.5",
+  "latestBuild": 17,
+  "minRequiredBuild": 17,
   "forceUpdate": true,
-  "notes": "Update v2.1.3: Fixed server channel loading 401 via Discord Gateway v9, added 1-tap DM & Group Chat (GC) Voice Call Loud buttons, and synced Phone Loud settings into Discord WebView.",
+  "notes": "Update v2.1.5: Fixed login buttons & token capture, added Chromium WebView REST proxy + Gateway live sync (stops 401 & ID logouts), aligned with Discord build 700817, added persistent APK signing, and smoothed phone UI/back navigation.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
