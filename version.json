@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.6",
-  "latestBuild": 18,
-  "minRequiredBuild": 18,
+  "latestVersion": "2.1.7",
+  "latestBuild": 19,
+  "minRequiredBuild": 19,
   "forceUpdate": true,
-  "notes": "Update v2.1.6: Fast direct update manifest via vecna-cord.bond with 90s live update checks, Chromium WebView API proxy (fixes 401 & ID logouts), login/auth fixes, Discord build 700817 alignment, and permanent APK signing.",
-  "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
-  "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
+  "notes": "Update v2.1.7: Fix Windows WebView2 blank dark screen (#1E1F22) with isolated WebViewEnvironment, non-blocking navigation, load watchdog, HTTP/renderer error recovery, and 1-click Software Render (SW GPU) mode.",
+  "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
+  "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
