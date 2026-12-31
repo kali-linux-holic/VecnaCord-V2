@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.9",
-  "latestBuild": 21,
-  "minRequiredBuild": 21,
+  "latestVersion": "2.2.0",
+  "latestBuild": 22,
+  "minRequiredBuild": 22,
   "forceUpdate": true,
-  "notes": "Update v2.1.9: Eliminate mobile 401 session revocation on Gmail/Passkey logins by deferring Chromium bridge warmup until Activity mount, adding timeout recovery, removing non-browser TLS fallbacks, and clearing stale session cookies on re-login.",
+  "notes": "Update v2.2.0: Pure Zero-Token native browser session mode across Android & Windows. Removes all token harvesting, Storage.prototype hooks, XHR header traps, and script token injection so Gmail/Passkey logins stay permanently active with zero 401 invalidation.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
