@@ -26,7 +26,7 @@ class VecnaCordApp extends StatefulWidget {
   State<VecnaCordApp> createState() => _VecnaCordAppState();
 }
 
-class _VecnaCordAppState extends State<VecnaCordApp> {
+class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver {
   final TokenStore _store = TokenStore();
   final CustomSetsStore _setsStore = CustomSetsStore();
   final SecurityLockStore _lockStore = SecurityLockStore();
@@ -46,7 +46,21 @@ class _VecnaCordAppState extends State<VecnaCordApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restoreToken();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _recheckUpdate();
+    }
   }
 
   Future<void> _restoreToken() async {

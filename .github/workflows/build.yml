@@ -35,6 +35,9 @@ jobs:
           cp -R /tmp/vecna_android/android ./android
           cp ../deploy/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp -R ../deploy/android/res/. android/app/src/main/res/
+          find android/app/src -name "MainActivity.*" -delete
+          mkdir -p android/app/src/main/kotlin/com/vecna/vecnacord
+          cp ../deploy/android/MainActivity.kt android/app/src/main/kotlin/com/vecna/vecnacord/MainActivity.kt
           # flutter_secure_storage needs API 23+.
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             if [ -f "$f" ]; then

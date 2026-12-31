@@ -26,12 +26,14 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
   final UpdateService _service = UpdateService();
   bool _downloading = false;
   double _progress = 0.0;
+  String _status = 'Connecting to update server...';
   String? _error;
 
   Future<void> _startUpdate() async {
     setState(() {
       _downloading = true;
       _progress = 0.0;
+      _status = 'Connecting to update server...';
       _error = null;
     });
     try {
@@ -41,15 +43,26 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
           if (!mounted) return;
           setState(() => _progress = p);
         },
+        onStatus: (s) {
+          if (!mounted) return;
+          setState(() => _status = s);
+        },
       );
-      if (mounted && Platform.isAndroid) {
-        setState(() => _downloading = false);
+      if (mounted) {
+        setState(() {
+          _downloading = false;
+          if (Platform.isAndroid) {
+            _status = 'Tap Update in the Android prompt to finish.';
+          }
+        });
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _downloading = false;
-        _error = 'Update download failed: $e';
+        _error = e is UpdatePermissionException
+            ? e.message
+            : 'Update download failed: $e';
       });
     }
   }
@@ -120,7 +133,7 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
                         ],
                       ),
                     ),
-                    if (_downloading && Platform.isWindows) ...[
+                    if (_downloading) ...[
                       const SizedBox(height: 18),
                       LinearProgressIndicator(
                         value: _progress > 0 ? _progress : null,
@@ -130,8 +143,8 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
                       const SizedBox(height: 6),
                       Text(
                         _progress > 0
-                            ? 'Downloading update... ${(_progress * 100).round()}%'
-                            : 'Connecting to update server...',
+                            ? '$_status ${(_progress * 100).round()}%'
+                            : _status,
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: vecnaMuted, fontSize: 12),
                       ),
@@ -156,11 +169,7 @@ class _MandatoryUpdateScreenState extends State<MandatoryUpdateScreen> {
                       ),
                       icon: const Icon(Icons.system_update_alt_rounded),
                       label: Text(
-                        _downloading
-                            ? 'Updating...'
-                            : (Platform.isWindows
-                                ? 'Download & Install Update'
-                                : 'Download APK Update'),
+                        _downloading ? 'Updating...' : 'Update Now',
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -215,32 +224,92 @@ Future<void> showManualUpdateDialog(BuildContext context) async {
 
   await showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: vecnaSurface,
-      title: Text(info.hasUpdate ? 'Update Available' : 'App Up to Date'),
-      content: Text(
-        info.hasUpdate
-            ? 'New version v${info.latestVersion}+${info.latestBuild} is available.\n\n${info.notes}'
-            : 'You are running the latest version (v$kCurrentVersion+$kCurrentBuildNumber).',
-        style: const TextStyle(color: vecnaMuted, fontSize: 13),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Close'),
-        ),
-        if (info.hasUpdate)
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              try {
-                await service.installUpdate(info);
-              } catch (_) {}
-            },
-            style: FilledButton.styleFrom(backgroundColor: vecnaBrandBlue),
-            child: const Text('Update Now'),
+    barrierDismissible: !info.isMandatory,
+    builder: (ctx) {
+      var downloading = false;
+      var progress = 0.0;
+      String? errorText;
+      return StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: vecnaSurface,
+          title: Text(info.hasUpdate ? 'Update Available' : 'App Up to Date'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                info.hasUpdate
+                    ? 'New version v${info.latestVersion}+${info.latestBuild} is available.\n\n${info.notes}'
+                    : 'You are running the latest version (v$kCurrentVersion+$kCurrentBuildNumber).',
+                style: const TextStyle(color: vecnaMuted, fontSize: 13),
+              ),
+              if (downloading) ...[
+                const SizedBox(height: 14),
+                LinearProgressIndicator(
+                  value: progress > 0 ? progress : null,
+                  color: vecnaBrandBlue,
+                  backgroundColor: vecnaBg,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  progress > 0
+                      ? 'Downloading update... ${(progress * 100).round()}%'
+                      : 'Preparing in-app update...',
+                  style: const TextStyle(color: vecnaMuted, fontSize: 12),
+                ),
+              ],
+              if (errorText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorText!,
+                  style: const TextStyle(color: vecnaRed, fontSize: 12),
+                ),
+              ],
+            ],
           ),
-      ],
-    ),
+          actions: [
+            if (!downloading && !info.isMandatory)
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+            if (info.hasUpdate)
+              FilledButton(
+                onPressed: downloading
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          downloading = true;
+                          progress = 0.0;
+                          errorText = null;
+                        });
+                        try {
+                          await service.installUpdate(
+                            info,
+                            onProgress: (p) {
+                              if (ctx.mounted) {
+                                setDialogState(() => progress = p);
+                              }
+                            },
+                          );
+                          if (ctx.mounted) {
+                            setDialogState(() => downloading = false);
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              downloading = false;
+                              errorText = e.toString();
+                            });
+                          }
+                        }
+                      },
+                style: FilledButton.styleFrom(backgroundColor: vecnaBrandBlue),
+                child: Text(downloading ? 'Updating...' : 'Update Now'),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
