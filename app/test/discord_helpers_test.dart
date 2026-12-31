@@ -67,11 +67,12 @@ void main() {
     });
 
     test('zero-token mode avoids token harvesting and Storage.prototype hooks', () {
-      final js = buildDiscordInjection('');
+      final js = buildDiscordInjection('', isMobile: true);
       expect(js, isNot(contains('VecnaSessionToken')));
       expect(js, isNot(contains('Storage.prototype.setItem')));
       expect(js, isNot(contains('setRequestHeader')));
       expect(js, contains('VecnaWebSessionActive'));
+      expect(js, contains('var IS_MOBILE = true'));
     });
   });
 

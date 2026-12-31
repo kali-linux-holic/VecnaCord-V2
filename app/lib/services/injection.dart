@@ -16,6 +16,7 @@ String buildDiscordInjection(
   String token, {
   List<Map<String, dynamic>> customSets = const <Map<String, dynamic>>[],
   Map<String, dynamic>? initialLoudSettings,
+  bool isMobile = false,
 }) {
   final clean = sanitizeToken(token);
   final tokenB64 = base64Encode(utf8.encode(clean));
@@ -24,6 +25,7 @@ String buildDiscordInjection(
       ? ''
       : base64Encode(utf8.encode(jsonEncode(initialLoudSettings)));
   return _script
+      .replaceFirst('__IS_MOBILE__', isMobile ? 'true' : 'false')
       .replaceFirst('__TOKEN_B64__', tokenB64)
       .replaceFirst('__CUSTOM_SETS_B64__', setsB64)
       .replaceFirst('__NATIVE_SETTINGS_B64__', nativeSettingsB64);
@@ -304,7 +306,15 @@ const String _script = r'''
   // ---------------------------------------------------------------------
   // 2. VECNA // CORD ULTRA-LOUD & CRYSTAL-CLEAR DSP ENGINE
   // ---------------------------------------------------------------------
-  var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
+  var IS_MOBILE = __IS_MOBILE__ || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
+  function syncMobileDesktopClass() {
+    try {
+      var root = document.documentElement;
+      if (!root) return;
+      root.classList.toggle('vecna-mobile-desktop', !!(IS_MOBILE && window.innerWidth >= 700));
+    } catch (eMd) {}
+  }
+  syncMobileDesktopClass();
   var SETTINGS_KEY = 'vecna_loud_settings_v4';
   var DEFAULTS = {
     mic: IS_MOBILE ? 14.0 : 11.0, // 0.5 .. 36.0 (50% .. 3600%)
@@ -1132,6 +1142,17 @@ const String _script = r'''
     } catch (e) { return false; }
   }
 
+  function unlockAudioOnGesture() {
+    try {
+      if (audio.ctx && audio.ctx.state === 'suspended') {
+        audio.ctx.resume().catch(function () {});
+      }
+    } catch (eU) {}
+  }
+  document.addEventListener('pointerdown', unlockAudioOnGesture, true);
+  document.addEventListener('touchstart', unlockAudioOnGesture, { capture: true, passive: true });
+  document.addEventListener('click', unlockAudioOnGesture, true);
+
   var voiceSessionId = 0;
   var origGetUserMedia = null;
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
@@ -1158,6 +1179,12 @@ const String _script = r'''
           var prevStream = audio.stream;
           var mySession = ++voiceSessionId;
           var processed = buildMicGraph(stream);
+          if (!processed || !processed.getAudioTracks || !processed.getAudioTracks().length) {
+            return stream;
+          }
+          if (audio.ctx && audio.ctx.state === 'suspended') {
+            audio.ctx.resume().catch(function () {});
+          }
           if (prevStream && prevStream !== stream) {
             try {
               prevStream.getAudioTracks().forEach(function (t) {
@@ -2110,7 +2137,10 @@ const String _script = r'''
       st.textContent =
         '#vecna-bg-wrap{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;overflow:hidden!important;display:none;background:transparent!important;mix-blend-mode:screen;opacity:var(--vecna-bg-vis,0.35);}' +
         '#vecna-bg-video,#vecna-bg-canvas{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center center!important;pointer-events:none!important;}' +
-        'html.vecna-low-end *{box-shadow:none!important;backdrop-filter:none!important;}';
+        'html.vecna-low-end *{box-shadow:none!important;backdrop-filter:none!important;}' +
+        'html.vecna-mobile-desktop #vecna-loud-fab,html.vecna-mobile-desktop #vecna-fx-fab{width:86px!important;height:86px!important;padding:16px!important;border-radius:22px!important;font-size:20px!important;}' +
+        'html.vecna-mobile-desktop #vecna-loud-panel,html.vecna-mobile-desktop #vecna-fx-panel{width:540px!important;max-width:calc(100vw - 24px)!important;}' +
+        'html.vecna-mobile-desktop #vecna-loud-panel>* ,html.vecna-mobile-desktop #vecna-fx-panel>*{zoom:1.42;}';
       (document.head || document.documentElement).appendChild(st);
     }
     if (!document.getElementById('vecna-bg-wrap') && document.documentElement) {
@@ -2522,6 +2552,7 @@ const String _script = r'''
     document.getElementById('vfx-bg-clear').addEventListener('click', clearBgVideo);
 
     window.addEventListener('resize', function () {
+      syncMobileDesktopClass();
       applyFxPanelPosition();
       applyFxFabPosition();
     });
@@ -2605,6 +2636,7 @@ const String _script = r'''
       setOverlaysHiddenForLogin(true);
       return;
     }
+    syncMobileDesktopClass();
     setOverlaysHiddenForLogin(false);
     initBgVideo();
     buildPanel();

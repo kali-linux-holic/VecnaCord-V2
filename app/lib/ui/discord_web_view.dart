@@ -138,10 +138,26 @@ class _DiscordWebViewState extends State<DiscordWebView> {
   ) async {
     // Only the real Discord origin gets web permissions.
     final host = request.origin.host.toLowerCase();
-    final trusted = host == 'discord.com' ||
+    final trusted = host.isEmpty ||
+        host == 'discord.com' ||
         host.endsWith('.discord.com') ||
         host == 'discordapp.com' ||
         host.endsWith('.discordapp.com');
+
+    if (trusted && Platform.isAndroid) {
+      try {
+        if (!await Permission.microphone.isGranted) {
+          final status = await Permission.microphone.request();
+          if (mounted) {
+            setState(() => _micDenied = !status.isGranted);
+          }
+        }
+        if (request.resources.contains(PermissionResourceType.CAMERA) &&
+            !await Permission.camera.isGranted) {
+          await Permission.camera.request();
+        }
+      } catch (_) {}
+    }
 
     return PermissionResponse(
       resources: request.resources,
@@ -247,7 +263,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
 
   @override
   Widget build(BuildContext context) {
-    final androidUserAgent = Platform.isAndroid ? kAndroidChromeUserAgent : null;
+    final androidUserAgent = Platform.isAndroid ? kDesktopChromeUserAgent : null;
 
     return PopScope(
       canPop: false,
@@ -268,9 +284,18 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                   domStorageEnabled: true,
                   databaseEnabled: true,
                   mediaPlaybackRequiresUserGesture: false,
+                  allowsInlineMediaPlayback: true,
                   javaScriptCanOpenWindowsAutomatically: true,
                   supportMultipleWindows: true,
                   useHybridComposition: true,
+                  useWideViewPort: Platform.isAndroid,
+                  loadWithOverviewMode: Platform.isAndroid,
+                  supportZoom: true,
+                  builtInZoomControls: Platform.isAndroid,
+                  displayZoomControls: false,
+                  preferredContentMode: Platform.isAndroid
+                      ? UserPreferredContentMode.DESKTOP
+                      : UserPreferredContentMode.RECOMMENDED,
                   // Disable CDP Fetch.requestPaused interception on Windows so
                   // redirects, iframes, and Service Workers never deadlock.
                   useShouldOverrideUrlLoading: Platform.isAndroid,
@@ -286,6 +311,7 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                       widget.token,
                       customSets: widget.customSets,
                       initialLoudSettings: widget.initialLoudSettings,
+                      isMobile: Platform.isAndroid,
                     ),
                     injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                     forMainFrameOnly: true,
@@ -337,15 +363,17 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                         scheme == 'data') {
                       return NavigationActionPolicy.ALLOW;
                     }
-                    if (scheme != 'https' && scheme != 'http') {
-                      return NavigationActionPolicy.CANCEL;
-                    }
                     if (uri.path.toLowerCase().contains('/logout')) {
                       unawaited(_localLogout());
                       return NavigationActionPolicy.CANCEL;
                     }
-                    if (navigationAction.isForMainFrame &&
-                        uri.host.isNotEmpty &&
+                    if (!navigationAction.isForMainFrame) {
+                      return NavigationActionPolicy.ALLOW;
+                    }
+                    if (scheme != 'https' && scheme != 'http') {
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    if (uri.host.isNotEmpty &&
                         !_isAllowedWebHost(uri.host)) {
                       _blockDisallowedUrl(uri);
                       return NavigationActionPolicy.CANCEL;

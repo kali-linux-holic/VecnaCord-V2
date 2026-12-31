@@ -9,6 +9,13 @@ const String kAndroidChromeUserAgent =
     'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36';
 
+/// Desktop Chrome User-Agent used on Android DiscordWebView so Discord Web
+/// enables full in-browser WebRTC voice channels, DM calls, and group calls
+/// instead of attempting mobile app deep-link redirects.
+const String kDesktopChromeUserAgent =
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36';
+
 /// Current Discord web client_build_number fallback (updated dynamically when reachable).
 const int kDefaultDiscordBuildNumber = 700817;
 

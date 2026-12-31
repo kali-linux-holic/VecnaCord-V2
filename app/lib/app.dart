@@ -113,6 +113,9 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     if (_updateInfo?.latestBuild != updateInfo.latestBuild ||
         _updateInfo?.minRequiredBuild != updateInfo.minRequiredBuild ||
         _updateInfo?.isMandatory != updateInfo.isMandatory) {
+      if (updateInfo.isMandatory) {
+        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      }
       setState(() => _updateInfo = updateInfo);
     }
   }
