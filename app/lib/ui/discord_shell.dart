@@ -1,14 +1,20 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show InAppWebViewController;
+
+import '../theme.dart';
 import 'discord_web_view.dart';
 
-class DiscordShell extends StatelessWidget {
+class DiscordShell extends StatefulWidget {
   const DiscordShell({
     super.key,
     required this.token,
     required this.onLogout,
     this.customSets = const <Map<String, dynamic>>[],
     this.onSessionToken,
+    this.onWebSessionActive,
     this.onBackToHub,
   });
 
@@ -16,23 +22,125 @@ class DiscordShell extends StatelessWidget {
   final Future<void> Function() onLogout;
   final List<Map<String, dynamic>> customSets;
   final ValueChanged<String>? onSessionToken;
+  final VoidCallback? onWebSessionActive;
   final VoidCallback? onBackToHub;
 
   @override
+  State<DiscordShell> createState() => _DiscordShellState();
+}
+
+class _DiscordShellState extends State<DiscordShell> {
+  InAppWebViewController? _web;
+
+  @override
   Widget build(BuildContext context) {
+    final zeroToken = widget.token.isEmpty;
+    final webView = DiscordWebView(
+      token: widget.token,
+      initialUrl: 'https://discord.com/channels/@me',
+      onLogout: widget.onLogout,
+      customSets: widget.customSets,
+      exitAppOnRootBack: widget.onBackToHub == null,
+      onControllerReady: (c) => _web = c,
+      onSessionToken: widget.onSessionToken,
+      onWebSessionActive: widget.onWebSessionActive,
+    );
+
+    if (Platform.isAndroid) {
+      return Scaffold(
+        backgroundColor: vecnaBg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: const BoxDecoration(
+                  color: vecnaSurface,
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFF281218)),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (widget.onBackToHub != null)
+                      TextButton.icon(
+                        onPressed: widget.onBackToHub,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFF3C4CB),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 34),
+                        ),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                        label: const Text(
+                          'Sets Hub',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    if (zeroToken)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: vecnaGreen.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(
+                            color: vecnaGreen.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.verified_user_rounded,
+                                size: 12, color: vecnaGreen),
+                            SizedBox(width: 4),
+                            Text(
+                              'Zero-Token',
+                              style: TextStyle(
+                                color: vecnaGreen,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Reload Discord',
+                      onPressed: () => _web?.reload(),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    IconButton(
+                      tooltip: 'Logout',
+                      onPressed: widget.onLogout,
+                      icon: const Icon(
+                        Icons.logout_rounded,
+                        size: 18,
+                        color: vecnaRed,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: webView),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: SafeArea(
         child: Stack(
           children: [
-            DiscordWebView(
-              token: token,
-              initialUrl: 'https://discord.com/channels/@me',
-              onLogout: onLogout,
-              customSets: customSets,
-              exitAppOnRootBack: onBackToHub == null,
-              onSessionToken: onSessionToken,
-            ),
-            if (onBackToHub != null)
+            webView,
+            if (widget.onBackToHub != null)
               Positioned(
                 left: 10,
                 top: 10,
@@ -41,7 +149,7 @@ class DiscordShell extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: onBackToHub,
+                    onTap: widget.onBackToHub,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 6),

@@ -17,6 +17,7 @@ class VecnaHubScreen extends StatefulWidget {
   const VecnaHubScreen({
     super.key,
     this.token,
+    this.hasWebSession = false,
     required this.store,
     required this.lockStore,
     required this.hasPin,
@@ -29,6 +30,7 @@ class VecnaHubScreen extends StatefulWidget {
   });
 
   final String? token;
+  final bool hasWebSession;
   final CustomSetsStore store;
   final SecurityLockStore lockStore;
   final bool hasPin;
@@ -146,7 +148,8 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final loggedIn = widget.token != null && widget.token!.isNotEmpty;
+    final hasToken = widget.token != null && widget.token!.isNotEmpty;
+    final loggedIn = hasToken || widget.hasWebSession;
     return Scaffold(
       backgroundColor: vecnaBg,
       appBar: AppBar(
@@ -219,7 +222,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                     label: Text(
                       loggedIn
                           ? 'Go to Discord'
-                          : 'Go to Discord (Official / Passkey)',
+                          : 'Go to Discord (Zero-Token · Passkey)',
                       style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,

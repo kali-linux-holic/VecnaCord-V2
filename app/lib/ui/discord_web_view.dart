@@ -25,6 +25,7 @@ class DiscordWebView extends StatefulWidget {
     this.exitAppOnRootBack = false,
     this.onControllerReady,
     this.onSessionToken,
+    this.onWebSessionActive,
   });
 
   final String token;
@@ -35,6 +36,7 @@ class DiscordWebView extends StatefulWidget {
   final bool exitAppOnRootBack;
   final ValueChanged<InAppWebViewController>? onControllerReady;
   final ValueChanged<String>? onSessionToken;
+  final VoidCallback? onWebSessionActive;
 
   @override
   State<DiscordWebView> createState() => _DiscordWebViewState();
@@ -304,15 +306,13 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                     },
                   );
                   controller.addJavaScriptHandler(
-                    handlerName: 'VecnaSessionToken',
+                    handlerName: 'VecnaWebSessionActive',
                     callback: (args) async {
                       final url = await controller.getUrl();
                       if (url == null || !_isDiscordOrigin(url.host)) {
                         return null;
                       }
-                      if (args.isNotEmpty) {
-                        widget.onSessionToken?.call(args.first.toString());
-                      }
+                      widget.onWebSessionActive?.call();
                       return null;
                     },
                   );
@@ -402,6 +402,12 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                     _stalled = false;
                     _webError = null;
                   });
+                  if (url != null && _isDiscordOrigin(url.host)) {
+                    final path = url.path.toLowerCase();
+                    if (path.startsWith('/channels') || path.startsWith('/app')) {
+                      widget.onWebSessionActive?.call();
+                    }
+                  }
                   await _ensurePanel();
                 },
                 onReceivedError: (controller, request, error) {

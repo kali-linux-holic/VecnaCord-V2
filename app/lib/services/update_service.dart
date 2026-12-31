@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const String kCurrentVersion = '2.1.9';
-const int kCurrentBuildNumber = 21;
+const String kCurrentVersion = '2.2.0';
+const int kCurrentBuildNumber = 22;
 
 const String kVersionManifestUrl = 'https://vecna-cord.bond/version.json';
 const List<String> kVersionManifestUrls = <String>[

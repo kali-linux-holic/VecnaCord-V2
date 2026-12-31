@@ -11,7 +11,6 @@ import 'services/security_lock.dart';
 import 'services/token_store.dart';
 import 'services/update_service.dart';
 import 'theme.dart';
-import 'ui/discord_auth_screen.dart';
 import 'ui/discord_shell.dart';
 import 'ui/hub_screen.dart';
 import 'ui/intro_screen.dart';
@@ -35,6 +34,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   String? _token;
+  bool _hasWebSession = false;
   List<CustomSet> _customSets = <CustomSet>[];
   UpdateInfo? _updateInfo;
   Timer? _updatePollTimer;
@@ -50,11 +50,6 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _restoreToken();
-    if (Platform.isAndroid) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(AndroidDiscordBridge.instance.warmUp());
-      });
-    }
     _updatePollTimer = Timer.periodic(
       const Duration(seconds: 90),
       (_) => _recheckUpdate(),
@@ -77,16 +72,24 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
 
   Future<void> _restoreToken() async {
     String? token;
+    var hasWebSession = false;
     try {
+      await _store.migrateZeroTokenIfNeeded();
       final raw = await _store.read();
       if (raw != null && raw.trim().isNotEmpty) {
         token = sanitizeToken(raw);
       }
+      hasWebSession = await _store.readWebSessionActive();
     } catch (_) {
       token = null;
     }
 
-    unawaited(getLiveDiscordBuildNumber());
+    if (Platform.isAndroid && token != null && token.isNotEmpty) {
+      unawaited(getLiveDiscordBuildNumber());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(AndroidDiscordBridge.instance.warmUp());
+      });
+    }
 
     final sets = await _setsStore.readAll();
     final hasPin = await _lockStore.hasPin();
@@ -95,6 +98,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     if (!mounted) return;
     setState(() {
       _token = token;
+      _hasWebSession = hasWebSession;
       _customSets = sets;
       _updateInfo = updateInfo;
       _hasPin = hasPin;
@@ -136,9 +140,19 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     setState(() => _token = clean);
   }
 
+  void _onWebSessionActive() {
+    unawaited(_store.setWebSessionActive(true));
+    if (!mounted || _hasWebSession) return;
+    setState(() => _hasWebSession = true);
+  }
+
   Future<void> _loginFromTokenGate(String token) async {
     final clean = sanitizeToken(token);
-    await _store.write(clean);
+    await _store.write(clean, explicit: true);
+    if (Platform.isAndroid) {
+      unawaited(getLiveDiscordBuildNumber());
+      unawaited(AndroidDiscordBridge.instance.warmUp());
+    }
     final sets = await _setsStore.readAll();
     if (!mounted) return;
     setState(() {
@@ -155,30 +169,13 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
         builder: (_) => TokenGate(
           showBack: true,
           onToken: _loginFromTokenGate,
+          onOfficialLogin: _onGoToDiscord,
         ),
       ),
     );
   }
 
   void _onGoToDiscord() {
-    if (Platform.isAndroid && (_token == null || _token!.isEmpty)) {
-      _navigatorKey.currentState?.push(
-        MaterialPageRoute<void>(
-          builder: (_) => DiscordAuthScreen(
-            onToken: (tok) async {
-              final clean = sanitizeToken(tok);
-              await _store.write(clean);
-              if (!mounted) return;
-              setState(() {
-                _token = clean;
-                _enteredDiscord = true;
-              });
-            },
-          ),
-        ),
-      );
-      return;
-    }
     setState(() => _enteredDiscord = true);
   }
 
@@ -199,6 +196,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
       if (!mounted) return;
       setState(() {
         _token = null;
+        _hasWebSession = false;
         _enteredDiscord = false;
       });
     } finally {
@@ -237,6 +235,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
                   : !_enteredDiscord
                       ? VecnaHubScreen(
                           token: _token,
+                          hasWebSession: _hasWebSession,
                           store: _setsStore,
                           lockStore: _lockStore,
                           hasPin: _hasPin,
@@ -247,9 +246,11 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
                           onPinChanged: _reloadPinState,
                           onLogout: _logout,
                         )
-                  : Platform.isAndroid
+                  : (Platform.isAndroid &&
+                          _token != null &&
+                          _token!.isNotEmpty)
                       ? PhoneShell(
-                          token: _token ?? '',
+                          token: _token!,
                           onLogout: _logout,
                           onOpenHub: () =>
                               setState(() => _enteredDiscord = false),
@@ -259,7 +260,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
                           token: _token ?? '',
                           onLogout: _logout,
                           customSets: setsJson,
-                          onSessionToken: _saveSessionToken,
+                          onWebSessionActive: _onWebSessionActive,
                           onBackToHub: () =>
                               setState(() => _enteredDiscord = false),
                         ),

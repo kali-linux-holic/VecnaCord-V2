@@ -65,6 +65,14 @@ void main() {
       expect(js, isNot(contains('__CUSTOM_SETS_B64__')));
       expect(js, contains('vecna-loud-root'));
     });
+
+    test('zero-token mode avoids token harvesting and Storage.prototype hooks', () {
+      final js = buildDiscordInjection('');
+      expect(js, isNot(contains('VecnaSessionToken')));
+      expect(js, isNot(contains('Storage.prototype.setItem')));
+      expect(js, isNot(contains('setRequestHeader')));
+      expect(js, contains('VecnaWebSessionActive'));
+    });
   });
 
   group('CustomSet share codes', () {

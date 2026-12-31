@@ -10,10 +10,12 @@ class TokenGate extends StatefulWidget {
   const TokenGate({
     super.key,
     required this.onToken,
+    this.onOfficialLogin,
     this.showBack = false,
   });
 
   final Future<void> Function(String token) onToken;
+  final VoidCallback? onOfficialLogin;
   final bool showBack;
 
   @override
@@ -71,6 +73,11 @@ class _TokenGateState extends State<TokenGate> {
   }
 
   void _openEmailPasskeyLogin() {
+    if (widget.onOfficialLogin != null) {
+      Navigator.of(context).pop();
+      widget.onOfficialLogin!();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => DiscordAuthScreen(onToken: widget.onToken),
@@ -278,8 +285,9 @@ class _TokenGateState extends State<TokenGate> {
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Your token is stored encrypted on this device only. '
-                            'Never share it. Logging out deletes the saved token.',
+                            'Recommended: Use "Go to Discord (Zero-Token)" on the main screen for '
+                            'Gmail/Passkey logins. Discord often invalidates script-injected tokens; '
+                            'only use raw tokens as a legacy fallback.',
                             style: TextStyle(
                               color: vecnaMuted,
                               fontSize: 12.5,
