@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.1.1",
-  "latestBuild": 13,
-  "minRequiredBuild": 13,
+  "latestVersion": "2.1.2",
+  "latestBuild": 14,
+  "minRequiredBuild": 14,
   "forceUpdate": true,
-  "notes": "Hotfix v2.1.1: Fixed mobile Discord API 401 session issue with WebView cookie sync, /api/v9 endpoint alignment, and 1-tap Full Discord fallback.",
+  "notes": "Update v2.1.2: In-app auto-updater for Android & Windows (downloads and installs directly inside VecnaCord) plus mandatory update lock.",
   "windowsInstallerUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe",
   "androidApkUrl": "https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk"
 }
