@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.2.1",
-  "latestBuild": 23,
-  "minRequiredBuild": 23,
+  "latestVersion": "2.2.2",
+  "latestBuild": 24,
+  "minRequiredBuild": 24,
   "forceUpdate": true,
-  "notes": "Update v2.2.1: Fix joining Voice Channels, DM Voice Calls, and Group DM Calls on Android by switching DiscordWebView to Desktop Chrome UA & WebRTC mode with runtime mic permission checks, AudioContext gesture unlock, and scaled mobile floating panels.",
+  "notes": "Update v2.2.2: Restore 1:1 mobile DM, Group DM, and channel touch layout while keeping Desktop WebRTC UA for in-browser Voice Channel, DM VC, and GC VC joining.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
