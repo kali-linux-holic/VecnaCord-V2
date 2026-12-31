@@ -12,9 +12,14 @@ import '../theme.dart';
 /// Email + Password, QR Code, or Passkey. Once authenticated, extracts the
 /// token from WebView localStorage and hands it back to VecnaCord.
 class DiscordAuthScreen extends StatefulWidget {
-  const DiscordAuthScreen({super.key, required this.onToken});
+  const DiscordAuthScreen({
+    super.key,
+    required this.onToken,
+    this.freshSession = false,
+  });
 
   final Future<void> Function(String token) onToken;
+  final bool freshSession;
 
   @override
   State<DiscordAuthScreen> createState() => _DiscordAuthScreenState();
@@ -169,11 +174,23 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.freshSession) {
+      unawaited(_clearWebSession());
+    }
     // Never leave the loading spinner stuck over the WebView if subresources
     // or Passkey/WebAuthn prompts keep the page busy.
     _spinnerSafety = Timer(const Duration(seconds: 4), () {
       if (mounted && _loading) setState(() => _loading = false);
     });
+  }
+
+  Future<void> _clearWebSession() async {
+    try {
+      await CookieManager.instance().deleteAllCookies();
+    } catch (_) {}
+    try {
+      await WebStorageManager.instance().deleteAllData();
+    } catch (_) {}
   }
 
   @override

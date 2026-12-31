@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/android_discord_bridge.dart';
 import '../../services/discord_api.dart';
 import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
@@ -122,9 +123,10 @@ class _PhoneShellState extends State<PhoneShell> {
   }
 
   String _friendlyError(Object error) {
+    final diag = AndroidDiscordBridge.instance.lastDiagnostic;
     if (error is DiscordApiException) {
       if (error.statusCode == 401) {
-        return 'Session expired or rejected by Discord (401). Log out to re-login, or open Full Discord.';
+        return 'Session expired or rejected by Discord (401 · $diag). Log out to re-login, or open Full Discord.';
       }
       if (error.statusCode == 403) {
         return 'Discord blocked this request for the current account.';
@@ -134,7 +136,11 @@ class _PhoneShellState extends State<PhoneShell> {
       }
       return 'Discord API error (${error.statusCode}).';
     }
-    return 'Network error. Please check your internet connection.';
+    final text = error.toString();
+    if (text.contains('Chromium bridge')) {
+      return 'Android Chromium bridge initializing ($diag). Tap Retry or Open full Discord.';
+    }
+    return 'Network error ($diag). Please check your internet connection.';
   }
 
   @override
@@ -182,16 +188,21 @@ class _PhoneShellState extends State<PhoneShell> {
                       if (is401Error)
                         FilledButton.icon(
                           onPressed: () async {
+                            String? captured;
                             await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => DiscordAuthScreen(
+                                  freshSession: true,
                                   onToken: (newTok) async {
+                                    captured = newTok;
                                     widget.onSessionToken?.call(newTok);
                                   },
                                 ),
                               ),
                             );
-                            if (mounted) {
+                            if (mounted &&
+                                (captured == null ||
+                                    captured == widget.token)) {
                               unawaited(_load());
                             }
                           },

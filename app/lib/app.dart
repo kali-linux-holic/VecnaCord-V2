@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'services/android_discord_bridge.dart';
 import 'services/custom_sets_store.dart';
 import 'services/discord_helpers.dart';
 import 'services/security_lock.dart';
@@ -49,6 +50,11 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _restoreToken();
+    if (Platform.isAndroid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(AndroidDiscordBridge.instance.warmUp());
+      });
+    }
     _updatePollTimer = Timer.periodic(
       const Duration(seconds: 90),
       (_) => _recheckUpdate(),

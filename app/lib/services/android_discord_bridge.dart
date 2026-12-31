@@ -10,8 +10,9 @@ import 'discord_helpers.dart';
 /// Shared singleton Chromium WebView bridge on Android.
 ///
 /// Pre-warms a lightweight `HeadlessInAppWebView` at `https://discord.com/robots.txt`
-/// so both REST (`fetch`) and Gateway (`WebSocket`) calls execute inside real
-/// Android Chromium with matching TLS fingerprint, HTTP/2, User-Agent, and cookies.
+/// after Flutter's Activity/view is mounted so both REST (`fetch`) and Gateway
+/// (`WebSocket`) calls execute inside real Android Chromium with matching TLS
+/// fingerprint, HTTP/2, User-Agent, and cookies.
 class AndroidDiscordBridge {
   AndroidDiscordBridge._();
 
@@ -22,6 +23,7 @@ class AndroidDiscordBridge {
   Completer<bool>? _readyCompleter;
   bool _ready = false;
   DateTime? _lastFailureAt;
+  String lastDiagnostic = 'idle';
 
   final StreamController<Map<String, dynamic>> _gwEvents =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -36,31 +38,41 @@ class AndroidDiscordBridge {
   }
 
   Future<bool> ensureReady({
-    Duration timeout = const Duration(seconds: 12),
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     if (!Platform.isAndroid) return false;
     if (_ready && _ctrl != null) return true;
 
-    // If a previous load failed very recently, dispose cleanly and allow retry
-    // after a brief cooldown instead of permanently locking out Chromium.
+    // If a previous attempt failed, reset cleanly so callers can retry.
     if (_lastFailureAt != null &&
         DateTime.now().difference(_lastFailureAt!) >
-            const Duration(seconds: 2)) {
+            const Duration(seconds: 1)) {
       _resetHeadless();
     }
 
+    Completer<bool> completer;
     if (_readyCompleter == null) {
-      final completer = Completer<bool>();
+      completer = Completer<bool>();
       _readyCompleter = completer;
-      _startHeadless(completer);
+      lastDiagnostic = 'starting';
+      unawaited(_startHeadless(completer));
+    } else {
+      completer = _readyCompleter!;
     }
 
     try {
-      return await _readyCompleter!.future.timeout(timeout, onTimeout: () {
+      final ok = await completer.future.timeout(timeout, onTimeout: () {
+        lastDiagnostic = 'timeout';
         return _ready && _ctrl != null;
       });
-    } catch (_) {
-      return _ready && _ctrl != null;
+      if (!ok && !_ready) {
+        _resetHeadless();
+      }
+      return ok;
+    } catch (e) {
+      lastDiagnostic = 'err:$e';
+      if (!_ready) _resetHeadless();
+      return false;
     }
   }
 
@@ -104,16 +116,44 @@ class AndroidDiscordBridge {
             },
           );
         },
-        onLoadStop: (controller, url) {
+        onLoadStop: (controller, url) async {
           _ctrl = controller;
-          _ready = true;
-          _lastFailureAt = null;
-          if (!completer.isCompleted) completer.complete(true);
+          try {
+            // Confirm JS bridge & origin are live before marking ready.
+            final check = await controller
+                .evaluateJavascript(
+                  source:
+                      'window.location && window.location.origin === "https://discord.com" && !!window.flutter_inappwebview',
+                )
+                .timeout(const Duration(seconds: 3));
+            if (check == true || check.toString() == 'true') {
+              _ready = true;
+              _lastFailureAt = null;
+              lastDiagnostic = 'ready';
+              if (!completer.isCompleted) completer.complete(true);
+              return;
+            }
+          } catch (e) {
+            lastDiagnostic = 'bridge-check:$e';
+          }
+          // Even if check returned false/string, allow usage if origin loaded.
+          if ((url?.host ?? '').contains('discord.com')) {
+            _ready = true;
+            _lastFailureAt = null;
+            lastDiagnostic = 'ready-url';
+            if (!completer.isCompleted) completer.complete(true);
+          } else {
+            _lastFailureAt = DateTime.now();
+            _ready = false;
+            lastDiagnostic = 'bad-host:${url?.host}';
+            if (!completer.isCompleted) completer.complete(false);
+          }
         },
         onReceivedError: (controller, request, error) {
           if (request.isForMainFrame ?? false) {
             _lastFailureAt = DateTime.now();
             _ready = false;
+            lastDiagnostic = 'load-err:${error.description}';
             if (!completer.isCompleted) completer.complete(false);
           }
         },
@@ -124,6 +164,7 @@ class AndroidDiscordBridge {
       debugPrint('[AndroidDiscordBridge] start failed: $e');
       _lastFailureAt = DateTime.now();
       _ready = false;
+      lastDiagnostic = 'run-err:$e';
       if (!completer.isCompleted) completer.complete(false);
     }
   }
@@ -137,66 +178,77 @@ class AndroidDiscordBridge {
     String bodyJson = '',
     Duration timeout = const Duration(seconds: 20),
   }) async {
-    final ok = await ensureReady();
-    final ctrl = _ctrl;
-    if (!ok || ctrl == null) return null;
-
-    try {
-      final result = await ctrl
-          .callAsyncJavaScript(
-            functionBody: r'''
-              const ua = navigator.userAgent || '';
-              const cm = ua.match(/Chrome\/([\d.]+)/i);
-              const bVer = (cm && cm[1]) ? cm[1] : '135.0.0.0';
-              const spObj = {
-                os: 'Android',
-                browser: 'Chrome',
-                device: '',
-                system_locale: navigator.language || 'en-US',
-                browser_user_agent: ua,
-                browser_version: bVer,
-                os_version: '13',
-                referrer: '',
-                referring_domain: '',
-                referrer_current: '',
-                referring_domain_current: '',
-                release_channel: 'stable',
-                client_build_number: buildNum
-              };
-              const sp = btoa(unescape(encodeURIComponent(JSON.stringify(spObj))));
-              const hdrs = {
-                'Authorization': tok,
-                'X-Super-Properties': sp,
-                'X-Discord-Locale': navigator.language || 'en-US',
-                'X-Discord-Timezone': (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                'Accept': '*/*'
-              };
-              if (bodyStr) hdrs['Content-Type'] = 'application/json';
-              const res = await fetch('https://discord.com/api/v9' + reqPath, {
-                method: reqMethod,
-                credentials: 'include',
-                headers: hdrs,
-                body: bodyStr || undefined
-              });
-              const txt = await res.text();
-              return { status: res.status, text: txt };
-            ''',
-            arguments: <String, dynamic>{
-              'tok': token,
-              'buildNum': buildNumber,
-              'reqMethod': method,
-              'reqPath': path,
-              'bodyStr': bodyJson,
-            },
-          )
-          .timeout(timeout);
-      if (result == null || result.error != null || result.value is! Map) {
-        return null;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final ok = await ensureReady();
+      final ctrl = _ctrl;
+      if (!ok || ctrl == null) {
+        _resetHeadless();
+        continue;
       }
-      return Map<String, dynamic>.from(result.value as Map);
-    } catch (_) {
-      return null;
+
+      try {
+        final result = await ctrl
+            .callAsyncJavaScript(
+              functionBody: r'''
+                const ua = navigator.userAgent || '';
+                const cm = ua.match(/Chrome\/([\d.]+)/i);
+                const bVer = (cm && cm[1]) ? cm[1] : '135.0.0.0';
+                const spObj = {
+                  os: 'Android',
+                  browser: 'Chrome',
+                  device: '',
+                  system_locale: navigator.language || 'en-US',
+                  browser_user_agent: ua,
+                  browser_version: bVer,
+                  os_version: '13',
+                  referrer: '',
+                  referring_domain: '',
+                  referrer_current: '',
+                  referring_domain_current: '',
+                  release_channel: 'stable',
+                  client_build_number: buildNum
+                };
+                const sp = btoa(unescape(encodeURIComponent(JSON.stringify(spObj))));
+                const hdrs = {
+                  'Authorization': tok,
+                  'X-Super-Properties': sp,
+                  'X-Discord-Locale': navigator.language || 'en-US',
+                  'X-Discord-Timezone': (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+                  'Accept': '*/*'
+                };
+                if (bodyStr) hdrs['Content-Type'] = 'application/json';
+                const res = await fetch('https://discord.com/api/v9' + reqPath, {
+                  method: reqMethod,
+                  credentials: 'include',
+                  headers: hdrs,
+                  body: bodyStr || undefined
+                });
+                const txt = await res.text();
+                return { status: res.status, text: txt };
+              ''',
+              arguments: <String, dynamic>{
+                'tok': token,
+                'buildNum': buildNumber,
+                'reqMethod': method,
+                'reqPath': path,
+                'bodyStr': bodyJson,
+              },
+            )
+            .timeout(timeout);
+        if (result == null || result.error != null || result.value is! Map) {
+          lastDiagnostic = 'js-err:${result?.error}';
+          _resetHeadless();
+          continue;
+        }
+        final map = Map<String, dynamic>.from(result.value as Map);
+        lastDiagnostic = 'chromium:${map['status']}';
+        return map;
+      } catch (e) {
+        lastDiagnostic = 'call-err:$e';
+        _resetHeadless();
+      }
     }
+    return null;
   }
 
   /// Connects Discord Gateway v9 inside Chromium `WebSocket` so TLS, headers,

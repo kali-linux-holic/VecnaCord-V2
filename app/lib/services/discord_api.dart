@@ -100,6 +100,14 @@ class DiscordApi {
     final superProps = _superProperties(buildNumber);
 
     final webRes = await _viaHeadless(method, path, buildNumber, body: body);
+    if (Platform.isAndroid && webRes == null) {
+      // Never send raw dart:io user-token REST requests from Android when the
+      // Chromium bridge could not execute, as mismatched TLS fingerprints trigger
+      // Discord 401 session revocation.
+      throw HttpException(
+        'Chromium bridge unavailable (${AndroidDiscordBridge.instance.lastDiagnostic})',
+      );
+    }
     if (webRes != null) {
       final status = (webRes['status'] is num)
           ? (webRes['status'] as num).toInt()

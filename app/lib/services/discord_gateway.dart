@@ -100,6 +100,8 @@ class DiscordGatewayService {
         }
         await _bridgeSub?.cancel();
         _bridgeSub = null;
+        _completeReady();
+        return;
       }
 
       final cookies = await _cookieHeader();
