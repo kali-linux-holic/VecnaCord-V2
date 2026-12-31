@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
     show CookieManager, WebUri;
 
+import 'android_discord_bridge.dart';
 import 'discord_helpers.dart';
 
 /// Lightweight Discord Gateway v9 client for the native Android Phone UI.
@@ -12,6 +13,8 @@ import 'discord_helpers.dart';
 /// Discord's official clients receive guild channel lists via Gateway `READY` /
 /// `GUILD_CREATE` rather than polling the bot-oriented `GET /guilds/:id/channels`
 /// REST route (which Discord frequently rejects with HTTP 401 for user tokens).
+/// On Android, runs the Gateway WebSocket directly inside `AndroidDiscordBridge`
+/// (Chromium) so TLS/headers/cookies match Discord Web natively.
 class DiscordGatewayService {
   DiscordGatewayService(this.token);
 
@@ -20,6 +23,8 @@ class DiscordGatewayService {
   static const String _gatewayUrl = 'wss://gateway.discord.gg/?encoding=json&v=9';
 
   WebSocket? _socket;
+  StreamSubscription<Map<String, dynamic>>? _bridgeSub;
+  bool _usingChromium = false;
   Timer? _heartbeat;
   Timer? _reconnectTimer;
   int? _lastSeq;
@@ -65,12 +70,38 @@ class DiscordGatewayService {
   int _buildNumber = kDefaultDiscordBuildNumber;
 
   Future<void> connect() async {
-    if (_disposed || _connecting || _socket != null || token.trim().isEmpty) {
+    if (_disposed ||
+        _connecting ||
+        _socket != null ||
+        _usingChromium ||
+        token.trim().isEmpty) {
       return;
     }
     _connecting = true;
     try {
       _buildNumber = await getLiveDiscordBuildNumber();
+      if (Platform.isAndroid) {
+        await _bridgeSub?.cancel();
+        _bridgeSub = AndroidDiscordBridge.instance.gatewayEvents.listen(
+          _onBridgeEvent,
+        );
+        final ok = await AndroidDiscordBridge.instance.connectGateway(
+          token: token,
+          buildNumber: _buildNumber,
+        );
+        if (_disposed) {
+          await _bridgeSub?.cancel();
+          _bridgeSub = null;
+          return;
+        }
+        if (ok) {
+          _usingChromium = true;
+          return;
+        }
+        await _bridgeSub?.cancel();
+        _bridgeSub = null;
+      }
+
       final cookies = await _cookieHeader();
       final headers = <String, dynamic>{
         'Origin': 'https://discord.com',
@@ -97,6 +128,39 @@ class DiscordGatewayService {
     }
   }
 
+  void _onBridgeEvent(Map<String, dynamic> msg) {
+    if (_disposed) return;
+    final kind = msg['type']?.toString();
+    if (kind == 'close') {
+      final code = (msg['code'] is num) ? (msg['code'] as num).toInt() : null;
+      _usingChromium = false;
+      _onDisconnected(closeCode: code);
+      return;
+    }
+    if (kind == 'event') {
+      final event = msg['t']?.toString() ?? '';
+      final rawD = msg['d'];
+      if (rawD is! Map) return;
+      _dispatchEvent(event, Map<String, dynamic>.from(rawD));
+    }
+  }
+
+  void _dispatchEvent(String event, Map<String, dynamic> d) {
+    if (event == 'READY') {
+      _handleReady(d);
+    } else if (event == 'GUILD_CREATE') {
+      _ingestGuild(d);
+    } else if (event == 'CHANNEL_CREATE' || event == 'CHANNEL_UPDATE') {
+      _upsertChannel(d);
+    } else if (event == 'CHANNEL_DELETE') {
+      _removeChannel(d);
+    } else if (event == 'MESSAGE_CREATE') {
+      if (!_messageController.isClosed) {
+        _messageController.add(d);
+      }
+    }
+  }
+
   void _completeReady() {
     if (!_readyCompleter.isCompleted) {
       _readyCompleter.complete();
@@ -107,6 +171,7 @@ class DiscordGatewayService {
     _heartbeat?.cancel();
     _heartbeat = null;
     _socket = null;
+    _usingChromium = false;
     if (closeCode == 4004 || closeCode == 4010 || closeCode == 4011) {
       _authFailed = true;
     }
@@ -122,6 +187,10 @@ class DiscordGatewayService {
   }
 
   void _sendPayload(Map<String, dynamic> payload) {
+    if (_usingChromium) {
+      unawaited(AndroidDiscordBridge.instance.sendGatewayPayload(payload));
+      return;
+    }
     final ws = _socket;
     if (ws == null) return;
     try {
@@ -201,19 +270,7 @@ class DiscordGatewayService {
 
       if (op == 0 && d is Map) {
         final event = msg['t']?.toString() ?? '';
-        if (event == 'READY') {
-          _handleReady(Map<String, dynamic>.from(d));
-        } else if (event == 'GUILD_CREATE') {
-          _ingestGuild(Map<String, dynamic>.from(d));
-        } else if (event == 'CHANNEL_CREATE' || event == 'CHANNEL_UPDATE') {
-          _upsertChannel(Map<String, dynamic>.from(d));
-        } else if (event == 'CHANNEL_DELETE') {
-          _removeChannel(Map<String, dynamic>.from(d));
-        } else if (event == 'MESSAGE_CREATE') {
-          if (!_messageController.isClosed) {
-            _messageController.add(Map<String, dynamic>.from(d));
-          }
-        }
+        _dispatchEvent(event, Map<String, dynamic>.from(d));
       }
     } catch (_) {}
   }
@@ -318,7 +375,8 @@ class DiscordGatewayService {
       return List<Map<String, dynamic>>.from(afterReady);
     }
 
-    if (_socket != null && !_subscribedGuilds.contains(guildId)) {
+    if ((_socket != null || _usingChromium) &&
+        !_subscribedGuilds.contains(guildId)) {
       _subscribedGuilds.add(guildId);
       _sendPayload(<String, dynamic>{
         'op': 14,
@@ -343,6 +401,12 @@ class DiscordGatewayService {
     _reconnectTimer = null;
     _heartbeat?.cancel();
     _heartbeat = null;
+    unawaited(_bridgeSub?.cancel());
+    _bridgeSub = null;
+    if (_usingChromium) {
+      unawaited(AndroidDiscordBridge.instance.closeGateway());
+    }
+    _usingChromium = false;
     try {
       _socket?.close();
     } catch (_) {}
@@ -366,6 +430,12 @@ class DiscordGatewayService {
     _reconnectTimer = null;
     _heartbeat?.cancel();
     _heartbeat = null;
+    unawaited(_bridgeSub?.cancel());
+    _bridgeSub = null;
+    if (_usingChromium) {
+      unawaited(AndroidDiscordBridge.instance.closeGateway());
+    }
+    _usingChromium = false;
     try {
       _socket?.close();
     } catch (_) {}

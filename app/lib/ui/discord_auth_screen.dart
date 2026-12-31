@@ -112,6 +112,8 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
   }
 
   var channelsSeenAt = 0;
+  var verifying = false;
+  var verifiedToken = '';
 
   function isLoggedInRoute() {
     var p = (location.pathname || '').toLowerCase();
@@ -124,17 +126,40 @@ class _DiscordAuthScreenState extends State<DiscordAuthScreen> {
       return;
     }
     if (!channelsSeenAt) channelsSeenAt = Date.now();
-    // Allow Discord's web app ~900ms on /channels to finalize session cookies
-    // before popping the auth WebView.
-    if (Date.now() - channelsSeenAt < 900) return;
+    // Allow Discord's web app ~1200ms on /channels to finalize session cookies
+    // before validating and popping the auth WebView.
+    if (Date.now() - channelsSeenAt < 1200) return;
     var raw = readToken();
-    if (!raw) return;
-    try {
-      if (window.flutter_inappwebview &&
-          typeof window.flutter_inappwebview.callHandler === 'function') {
-        window.flutter_inappwebview.callHandler('VecnaAuthToken', raw);
+    if (!raw || verifying) return;
+    if (verifiedToken === raw) {
+      try {
+        if (window.flutter_inappwebview &&
+            typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler('VecnaAuthToken', raw);
+        }
+      } catch (e) {}
+      return;
+    }
+    verifying = true;
+    fetch('/api/v9/users/@me', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Authorization': raw }
+    }).then(function (res) {
+      verifying = false;
+      if (res && res.status === 200) {
+        verifiedToken = raw;
+        if (window.flutter_inappwebview &&
+            typeof window.flutter_inappwebview.callHandler === 'function') {
+          window.flutter_inappwebview.callHandler('VecnaAuthToken', raw);
+        }
+      } else if (res && res.status === 401) {
+        // Wait for Discord SPA to finish committing a fresh session token.
+        capturedToken = '';
       }
-    } catch (e) {}
+    }).catch(function () {
+      verifying = false;
+    });
   }
 
   setInterval(tryReport, 600);

@@ -3,22 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart'
-    show
-        CookieManager,
-        HeadlessInAppWebView,
-        InAppWebViewController,
-        InAppWebViewSettings,
-        URLRequest,
-        WebUri;
+    show CookieManager, WebUri;
 
+import 'android_discord_bridge.dart';
 import 'discord_helpers.dart';
 
 /// Minimal Discord REST client for the native Android UI.
 ///
-/// On Android, executes requests inside a lightweight Chromium
-/// `HeadlessInAppWebView` (`https://discord.com/robots.txt`) whenever ready so
-/// TLS/HTTP2 fingerprints and WebView cookies match Discord Web natively,
-/// falling back cleanly to `dart:io` `HttpClient` if needed.
+/// On Android, executes requests inside the shared Chromium
+/// `AndroidDiscordBridge` (`https://discord.com/robots.txt`) so TLS/HTTP2
+/// fingerprints, User-Agent, and WebView cookies match Discord Web natively,
+/// falling back to `dart:io` `HttpClient` on non-Android platforms or if WebView
+/// is unavailable.
 class DiscordApiException implements Exception {
   const DiscordApiException(this.statusCode, this.body);
 
@@ -36,12 +32,6 @@ class DiscordApi {
 
   final String token;
   final HttpClient _client = HttpClient();
-
-  HeadlessInAppWebView? _headless;
-  InAppWebViewController? _headlessCtrl;
-  Completer<void>? _headlessReady;
-  bool _headlessReadyDone = false;
-  bool _headlessFailed = false;
   bool _disposed = false;
 
   static const Duration _requestTimeout = Duration(seconds: 20);
@@ -83,97 +73,21 @@ class DiscordApi {
     }
   }
 
-  Future<void> _ensureHeadless() async {
-    if (_disposed || !Platform.isAndroid || _headlessFailed || _headless != null) {
-      return;
-    }
-    final completer = Completer<void>();
-    _headlessReady = completer;
-    try {
-      final hv = HeadlessInAppWebView(
-        initialUrlRequest:
-            URLRequest(url: WebUri('https://discord.com/robots.txt')),
-        initialSettings: InAppWebViewSettings(
-          javaScriptEnabled: true,
-          domStorageEnabled: true,
-          thirdPartyCookiesEnabled: true,
-          sharedCookiesEnabled: true,
-          userAgent: _ua,
-        ),
-        onLoadStop: (controller, url) {
-          if (_disposed) return;
-          _headlessCtrl = controller;
-          _headlessReadyDone = true;
-          if (!completer.isCompleted) completer.complete();
-        },
-        onReceivedError: (controller, request, error) {
-          if (request.isForMainFrame ?? false) {
-            _headlessFailed = true;
-            if (!completer.isCompleted) completer.complete();
-          }
-        },
-      );
-      _headless = hv;
-      await hv.run();
-    } catch (_) {
-      _headlessFailed = true;
-      if (!completer.isCompleted) completer.complete();
-    }
-  }
-
   Future<Map<String, dynamic>?> _viaHeadless(
     String method,
     String path,
-    String superProps, {
+    int buildNumber, {
     Map<String, dynamic>? body,
   }) async {
-    if (_disposed || !Platform.isAndroid || _headlessFailed) return null;
-    if (!_headlessReadyDone) {
-      unawaited(_ensureHeadless());
-      try {
-        await _headlessReady?.future.timeout(const Duration(seconds: 3));
-      } catch (_) {}
-    }
-    final ctrl = _headlessCtrl;
-    if (!_headlessReadyDone || ctrl == null) return null;
-
-    try {
-      final result = await ctrl
-          .callAsyncJavaScript(
-            functionBody: r'''
-              const hdrs = {
-                'Authorization': tok,
-                'X-Super-Properties': sp,
-                'X-Discord-Locale': 'en-US',
-                'X-Discord-Timezone': (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                'Accept': '*/*'
-              };
-              if (bodyStr) hdrs['Content-Type'] = 'application/json';
-              const res = await fetch('https://discord.com/api/v9' + reqPath, {
-                method: reqMethod,
-                credentials: 'include',
-                headers: hdrs,
-                body: bodyStr || undefined
-              });
-              const txt = await res.text();
-              return { status: res.status, text: txt };
-            ''',
-            arguments: <String, dynamic>{
-              'tok': token,
-              'sp': superProps,
-              'reqMethod': method,
-              'reqPath': path,
-              'bodyStr': body == null ? '' : jsonEncode(body),
-            },
-          )
-          .timeout(_requestTimeout);
-      if (result == null || result.error != null || result.value is! Map) {
-        return null;
-      }
-      return Map<String, dynamic>.from(result.value as Map);
-    } catch (_) {
-      return null;
-    }
+    if (_disposed || !Platform.isAndroid) return null;
+    return AndroidDiscordBridge.instance.fetchJson(
+      token: token,
+      method: method,
+      path: path,
+      buildNumber: buildNumber,
+      bodyJson: body == null ? '' : jsonEncode(body),
+      timeout: _requestTimeout,
+    );
   }
 
   Future<dynamic> _request(
@@ -185,7 +99,7 @@ class DiscordApi {
     final buildNumber = await getLiveDiscordBuildNumber();
     final superProps = _superProperties(buildNumber);
 
-    final webRes = await _viaHeadless(method, path, superProps, body: body);
+    final webRes = await _viaHeadless(method, path, buildNumber, body: body);
     if (webRes != null) {
       final status = (webRes['status'] is num)
           ? (webRes['status'] as num).toInt()
@@ -347,11 +261,6 @@ class DiscordApi {
 
   void dispose() {
     _disposed = true;
-    try {
-      _headless?.dispose();
-    } catch (_) {}
-    _headless = null;
-    _headlessCtrl = null;
     _client.close(force: true);
   }
 }

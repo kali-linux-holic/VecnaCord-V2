@@ -6,6 +6,7 @@ import '../../services/discord_api.dart';
 import '../../services/discord_gateway.dart';
 import '../../services/discord_helpers.dart';
 import '../../theme.dart';
+import '../discord_auth_screen.dart';
 import 'discord_web_screen.dart';
 import 'dms_screen.dart';
 import 'servers_screen.dart';
@@ -56,7 +57,7 @@ class _PhoneShellState extends State<PhoneShell> {
       _api = DiscordApi(widget.token);
       _gateway.dispose();
       _gateway = DiscordGatewayService(widget.token);
-      unawaited(_gateway.connect());
+      unawaited(_load());
     }
   }
 
@@ -151,6 +152,7 @@ class _PhoneShellState extends State<PhoneShell> {
     }
 
     if (_error != null) {
+      final is401Error = _error!.contains('401');
       return Scaffold(
         body: SafeArea(
           child: Center(
@@ -177,13 +179,32 @@ class _PhoneShellState extends State<PhoneShell> {
                     runSpacing: 10,
                     alignment: WrapAlignment.center,
                     children: [
-                      if (widget.token.isNotEmpty)
+                      if (is401Error)
                         FilledButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
+                          onPressed: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DiscordAuthScreen(
+                                  onToken: (newTok) async {
+                                    widget.onSessionToken?.call(newTok);
+                                  },
+                                ),
+                              ),
+                            );
+                            if (mounted) {
+                              unawaited(_load());
+                            }
+                          },
+                          icon: const Icon(Icons.login_rounded, size: 18),
+                          label: const Text('Re-login with Discord'),
+                        ),
+                      if (widget.token.isNotEmpty)
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => DiscordWebScreen(
-                                  token: widget.token,
+                                  token: is401Error ? '' : widget.token,
                                   title: 'Discord',
                                   initialUrl:
                                       'https://discord.com/channels/@me',
@@ -192,6 +213,9 @@ class _PhoneShellState extends State<PhoneShell> {
                                 ),
                               ),
                             );
+                            if (mounted) {
+                              unawaited(_load());
+                            }
                           },
                           icon: const Icon(Icons.language_rounded, size: 18),
                           label: const Text('Open full Discord'),
