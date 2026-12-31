@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vecnacord/services/custom_sets_store.dart';
 import 'package:vecnacord/services/discord_helpers.dart';
 import 'package:vecnacord/services/injection.dart';
+import 'package:vecnacord/services/windows_webview_env.dart';
 
 void main() {
   group('Token sanitization & validation', () {
@@ -97,6 +98,12 @@ void main() {
       expect(decoded, isNotNull);
       expect(decoded!.isSpecial, isTrue);
       expect(decoded.reverb, isTrue);
+    });
+  });
+
+  group('Windows WebView environment helper', () {
+    test('reports software render preference flag type safely', () {
+      expect(WindowsWebViewManager.isSoftwareRenderPreferred(), isA<bool>());
     });
   });
 }

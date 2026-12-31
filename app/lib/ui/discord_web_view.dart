@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../services/discord_helpers.dart';
 import '../services/injection.dart';
+import '../services/windows_webview_env.dart';
 import '../theme.dart';
 
 /// Shared WebView controller widget for Discord web + Vecna Loud injection,
@@ -40,15 +42,80 @@ class DiscordWebView extends StatefulWidget {
 
 class _DiscordWebViewState extends State<DiscordWebView> {
   InAppWebViewController? _web;
+  WebViewEnvironment? _windowsEnv;
+  bool _envReady = !Platform.isWindows;
+  bool _softwareRender = WindowsWebViewManager.isSoftwareRenderPreferred();
+  int _webViewGeneration = 0;
+
   bool _firstLoad = true;
+  bool _stalled = false;
   bool _micDenied = false;
   bool _loggingOut = false;
   String? _webError;
+  Timer? _loadWatchdog;
 
   @override
   void initState() {
     super.initState();
     _prepareMicrophone();
+    if (Platform.isWindows) {
+      _initWindowsEnvironment(softwareRender: _softwareRender);
+    } else {
+      _armLoadWatchdog();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadWatchdog?.cancel();
+    super.dispose();
+  }
+
+  void _armLoadWatchdog() {
+    _loadWatchdog?.cancel();
+    _loadWatchdog = Timer(const Duration(seconds: 10), () {
+      if (!mounted || !_firstLoad) return;
+      setState(() => _stalled = true);
+    });
+  }
+
+  Future<void> _initWindowsEnvironment({required bool softwareRender}) async {
+    _loadWatchdog?.cancel();
+    setState(() {
+      _envReady = false;
+      _firstLoad = true;
+      _stalled = false;
+      _webError = null;
+      _softwareRender = softwareRender;
+    });
+
+    final state = await WindowsWebViewManager.ensureEnvironment(
+      softwareRender: softwareRender,
+    );
+    if (!mounted) return;
+    if (state.errorMessage != null) {
+      setState(() {
+        _windowsEnv = null;
+        _envReady = true;
+        _firstLoad = false;
+        _webError = state.errorMessage;
+      });
+      return;
+    }
+
+    setState(() {
+      _windowsEnv = state.environment;
+      _envReady = true;
+      _webViewGeneration++;
+    });
+    _armLoadWatchdog();
+  }
+
+  Future<void> _switchRenderMode(bool softwareRender) async {
+    if (!Platform.isWindows) return;
+    await WindowsWebViewManager.setSoftwareRenderPreferred(softwareRender);
+    _web = null;
+    await _initWindowsEnvironment(softwareRender: softwareRender);
   }
 
   Future<void> _prepareMicrophone() async {
@@ -87,6 +154,12 @@ class _DiscordWebViewState extends State<DiscordWebView> {
       await _web?.evaluateJavascript(
         source: 'window.__vecnaEnsurePanel && window.__vecnaEnsurePanel();',
       );
+      if (Platform.isWindows) {
+        await _web?.evaluateJavascript(
+          source:
+              'try{window.dispatchEvent(new Event("resize"));}catch(e){}',
+        );
+      }
     } catch (_) {}
   }
 
@@ -142,6 +215,34 @@ class _DiscordWebViewState extends State<DiscordWebView> {
         h == 'appleid.apple.com';
   }
 
+  void _blockDisallowedUrl(Uri uri) {
+    unawaited(Clipboard.setData(ClipboardData(text: uri.toString())));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'External link copied to clipboard (blocked in WebView).',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reloadPage() async {
+    _armLoadWatchdog();
+    if (mounted) {
+      setState(() {
+        _webError = null;
+        _stalled = false;
+      });
+    }
+    final web = _web;
+    if (web != null) {
+      await web.reload();
+    } else if (Platform.isWindows) {
+      await _initWindowsEnvironment(softwareRender: _softwareRender);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final androidUserAgent = Platform.isAndroid ? kAndroidChromeUserAgent : null;
@@ -154,139 +255,255 @@ class _DiscordWebViewState extends State<DiscordWebView> {
       },
       child: Stack(
         children: [
-          InAppWebView(
-            initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              domStorageEnabled: true,
-              databaseEnabled: true,
-              mediaPlaybackRequiresUserGesture: false,
-              javaScriptCanOpenWindowsAutomatically: true,
-              supportMultipleWindows: true,
-              useHybridComposition: true,
-              useShouldOverrideUrlLoading: true,
-              allowFileAccess: false,
-              allowContentAccess: false,
-              thirdPartyCookiesEnabled: true,
-              sharedCookiesEnabled: true,
-              userAgent: androidUserAgent,
-            ),
-            initialUserScripts: UnmodifiableListView<UserScript>([
-              UserScript(
-                source: buildDiscordInjection(
-                  widget.token,
-                  customSets: widget.customSets,
-                  initialLoudSettings: widget.initialLoudSettings,
+          if (_envReady && _webError == null)
+            Positioned.fill(
+              child: InAppWebView(
+                key: ValueKey('discord_wv_${_softwareRender}_$_webViewGeneration'),
+                webViewEnvironment: Platform.isWindows ? _windowsEnv : null,
+                initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
+                initialSettings: InAppWebViewSettings(
+                  javaScriptEnabled: true,
+                  domStorageEnabled: true,
+                  databaseEnabled: true,
+                  mediaPlaybackRequiresUserGesture: false,
+                  javaScriptCanOpenWindowsAutomatically: true,
+                  supportMultipleWindows: true,
+                  useHybridComposition: true,
+                  // Disable CDP Fetch.requestPaused interception on Windows so
+                  // redirects, iframes, and Service Workers never deadlock.
+                  useShouldOverrideUrlLoading: Platform.isAndroid,
+                  allowFileAccess: false,
+                  allowContentAccess: false,
+                  thirdPartyCookiesEnabled: true,
+                  sharedCookiesEnabled: true,
+                  userAgent: androidUserAgent,
                 ),
-                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                forMainFrameOnly: true,
-              ),
-            ]),
-            onWebViewCreated: (controller) {
-              _web = controller;
-              widget.onControllerReady?.call(controller);
-              controller.addJavaScriptHandler(
-                handlerName: 'VecnaLogout',
-                callback: (args) async {
-                  final url = await controller.getUrl();
-                  if (url != null && !_isDiscordOrigin(url.host)) return null;
-                  await _localLogout();
-                  return null;
+                initialUserScripts: UnmodifiableListView<UserScript>([
+                  UserScript(
+                    source: buildDiscordInjection(
+                      widget.token,
+                      customSets: widget.customSets,
+                      initialLoudSettings: widget.initialLoudSettings,
+                    ),
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                    forMainFrameOnly: true,
+                  ),
+                ]),
+                onWebViewCreated: (controller) {
+                  _web = controller;
+                  widget.onControllerReady?.call(controller);
+                  controller.addJavaScriptHandler(
+                    handlerName: 'VecnaLogout',
+                    callback: (args) async {
+                      final url = await controller.getUrl();
+                      if (url != null && !_isDiscordOrigin(url.host)) {
+                        return null;
+                      }
+                      await _localLogout();
+                      return null;
+                    },
+                  );
+                  controller.addJavaScriptHandler(
+                    handlerName: 'VecnaSessionToken',
+                    callback: (args) async {
+                      final url = await controller.getUrl();
+                      if (url == null || !_isDiscordOrigin(url.host)) {
+                        return null;
+                      }
+                      if (args.isNotEmpty) {
+                        widget.onSessionToken?.call(args.first.toString());
+                      }
+                      return null;
+                    },
+                  );
                 },
-              );
-              controller.addJavaScriptHandler(
-                handlerName: 'VecnaSessionToken',
-                callback: (args) async {
-                  final url = await controller.getUrl();
-                  if (url == null || !_isDiscordOrigin(url.host)) return null;
-                  if (args.isNotEmpty) {
-                    widget.onSessionToken?.call(args.first.toString());
+                onCreateWindow: (controller, createWindowAction) async {
+                  final url = createWindowAction.request.url;
+                  if (url != null && _isAllowedWebHost(url.host)) {
+                    await controller.loadUrl(urlRequest: URLRequest(url: url));
+                  } else if (url != null && url.host.isNotEmpty) {
+                    _blockDisallowedUrl(url);
                   }
-                  return null;
+                  return false;
                 },
-              );
-            },
-            onCreateWindow: (controller, createWindowAction) async {
-              final url = createWindowAction.request.url;
-              if (url != null && _isAllowedWebHost(url.host)) {
-                await controller.loadUrl(urlRequest: URLRequest(url: url));
-              }
-              return false;
-            },
-            onPermissionRequest: _onPermissionRequest,
-            shouldOverrideUrlLoading: (controller, navigationAction) async {
-              final uri = navigationAction.request.url;
-              if (uri == null) return NavigationActionPolicy.ALLOW;
-              final scheme = uri.scheme.toLowerCase();
-              if (scheme == 'about' || scheme == 'blob' || scheme == 'data') {
-                return NavigationActionPolicy.ALLOW;
-              }
-              if (scheme != 'https' && scheme != 'http') {
-                return NavigationActionPolicy.CANCEL;
-              }
-              if (uri.path.toLowerCase().contains('/logout')) {
-                await _localLogout();
-                return NavigationActionPolicy.CANCEL;
-              }
-              if (navigationAction.isForMainFrame &&
-                  uri.host.isNotEmpty &&
-                  !_isAllowedWebHost(uri.host)) {
-                if (mounted) {
-                  await Clipboard.setData(ClipboardData(text: uri.toString()));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'External link copied to clipboard (blocked in WebView).',
+                onPermissionRequest: _onPermissionRequest,
+                shouldOverrideUrlLoading: (controller, navigationAction) async {
+                  try {
+                    final uri = navigationAction.request.url;
+                    if (uri == null) return NavigationActionPolicy.ALLOW;
+                    final scheme = uri.scheme.toLowerCase();
+                    if (scheme == 'about' ||
+                        scheme == 'blob' ||
+                        scheme == 'data') {
+                      return NavigationActionPolicy.ALLOW;
+                    }
+                    if (scheme != 'https' && scheme != 'http') {
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    if (uri.path.toLowerCase().contains('/logout')) {
+                      unawaited(_localLogout());
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    if (navigationAction.isForMainFrame &&
+                        uri.host.isNotEmpty &&
+                        !_isAllowedWebHost(uri.host)) {
+                      _blockDisallowedUrl(uri);
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    return NavigationActionPolicy.ALLOW;
+                  } catch (_) {
+                    return NavigationActionPolicy.ALLOW;
+                  }
+                },
+                onLoadStart: (controller, url) async {
+                  if (url == null) return;
+                  final path = url.path.toLowerCase();
+                  if (path.contains('/logout')) {
+                    await _localLogout();
+                    try {
+                      await controller.stopLoading();
+                    } catch (_) {}
+                    return;
+                  }
+                  final scheme = url.scheme.toLowerCase();
+                  if ((scheme == 'http' || scheme == 'https') &&
+                      url.host.isNotEmpty &&
+                      !_isAllowedWebHost(url.host)) {
+                    try {
+                      await controller.stopLoading();
+                    } catch (_) {}
+                    _blockDisallowedUrl(url);
+                    if (await controller.canGoBack()) {
+                      await controller.goBack();
+                    } else {
+                      await controller.loadUrl(
+                        urlRequest: URLRequest(url: WebUri(widget.initialUrl)),
+                      );
+                    }
+                    return;
+                  }
+                },
+                onProgressChanged: (controller, progress) {
+                  if (!mounted) return;
+                  if (progress >= 90 && _firstLoad) {
+                    _loadWatchdog?.cancel();
+                    setState(() {
+                      _firstLoad = false;
+                      _stalled = false;
+                      _webError = null;
+                    });
+                  }
+                },
+                onLoadStop: (controller, url) async {
+                  _loadWatchdog?.cancel();
+                  if (!mounted) return;
+                  setState(() {
+                    _firstLoad = false;
+                    _stalled = false;
+                    _webError = null;
+                  });
+                  await _ensurePanel();
+                },
+                onReceivedError: (controller, request, error) {
+                  if (!mounted) return;
+                  if (request.isForMainFrame ?? false) {
+                    _loadWatchdog?.cancel();
+                    setState(() {
+                      _firstLoad = false;
+                      _stalled = false;
+                      _webError = error.description;
+                    });
+                  }
+                },
+                onReceivedHttpError: (controller, request, errorResponse) {
+                  if (!mounted) return;
+                  final code = errorResponse.statusCode ?? 0;
+                  if ((request.isForMainFrame ?? false) && code >= 400) {
+                    _loadWatchdog?.cancel();
+                    final reason = errorResponse.reasonPhrase ?? '';
+                    setState(() {
+                      _firstLoad = false;
+                      _stalled = false;
+                      _webError = 'HTTP $code $reason'.trim();
+                    });
+                  }
+                },
+                onRenderProcessGone: (controller, detail) {
+                  if (!mounted) return;
+                  _loadWatchdog?.cancel();
+                  setState(() {
+                    _firstLoad = false;
+                    _stalled = false;
+                    _webError =
+                        'WebView renderer stopped. Retry or switch to Software Render mode.';
+                  });
+                },
+                onConsoleMessage: (controller, message) {
+                  debugPrint('[DiscordWeb] ${message.message}');
+                },
+              ),
+            ),
+          if (_firstLoad)
+            Positioned.fill(
+              child: ColoredBox(
+                color: vecnaBg,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _envReady
+                            ? 'Loading Discord...'
+                            : 'Starting WebView2 engine...',
+                        style: const TextStyle(
+                          color: vecnaMuted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    );
-                  }
-                }
-                return NavigationActionPolicy.CANCEL;
-              }
-              return NavigationActionPolicy.ALLOW;
-            },
-            onLoadStart: (controller, url) async {
-              final path = (url?.path ?? '').toLowerCase();
-              if (path.contains('/logout')) {
-                await _localLogout();
-                try {
-                  await controller.stopLoading();
-                } catch (_) {}
-                return;
-              }
-              if (_firstLoad && mounted) {
-                setState(() {
-                  _firstLoad = false;
-                  _webError = null;
-                });
-              }
-            },
-            onLoadStop: (controller, url) async {
-              if (!mounted) return;
-              setState(() => _webError = null);
-              await _ensurePanel();
-            },
-            onReceivedError: (controller, request, error) {
-              if (!mounted) return;
-              if (request.isForMainFrame ?? false) {
-                setState(() => _webError = error.description);
-              }
-            },
-            onConsoleMessage: (controller, message) {
-              debugPrint('[DiscordWeb] ${message.message}');
-            },
-          ),
-          if (_firstLoad)
-            const ColoredBox(
-              color: vecnaBg,
-              child: Center(
-                child: SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: CircularProgressIndicator(strokeWidth: 3),
+                    ],
+                  ),
                 ),
+              ),
+            ),
+          if (Platform.isWindows)
+            Positioned(
+              right: 10,
+              top: 10,
+              child: _WindowsToolbarPill(
+                softwareRender: _softwareRender,
+                onReload: _reloadPage,
+                onToggleSoftwareRender: () =>
+                    _switchRenderMode(!_softwareRender),
+              ),
+            ),
+          if (_stalled && _webError == null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: _WebBanner(
+                icon: Icons.hourglass_bottom_rounded,
+                color: vecnaBrandBlue,
+                text: Platform.isWindows
+                    ? 'Discord is taking longer than expected or rendering blank? Try Reload or Fix Blank.'
+                    : 'Discord is taking longer than expected to load.',
+                actionLabel: Platform.isWindows ? 'Fix Blank' : 'Reload',
+                onAction: () {
+                  if (Platform.isWindows) {
+                    _switchRenderMode(!_softwareRender);
+                  } else {
+                    _reloadPage();
+                  }
+                },
+                secondaryLabel: Platform.isWindows ? 'Reload' : null,
+                onSecondaryAction: Platform.isWindows ? _reloadPage : null,
               ),
             ),
           if (_webError != null)
@@ -299,14 +516,20 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                 color: vecnaRed,
                 text: 'Discord load error: $_webError',
                 actionLabel: 'Retry',
-                onAction: () => _web?.reload(),
+                onAction: _reloadPage,
+                secondaryLabel: Platform.isWindows
+                    ? (_softwareRender ? 'HW Mode' : 'SW Mode')
+                    : null,
+                onSecondaryAction: Platform.isWindows
+                    ? () => _switchRenderMode(!_softwareRender)
+                    : null,
               ),
             ),
           if (_micDenied)
             Positioned(
               left: 12,
               right: 12,
-              bottom: _webError == null ? 12 : 76,
+              bottom: (_webError == null && !_stalled) ? 12 : 76,
               child: _WebBanner(
                 icon: Icons.mic_off_rounded,
                 color: const Color(0xFFB58B00),
@@ -324,6 +547,75 @@ class _DiscordWebViewState extends State<DiscordWebView> {
   }
 }
 
+class _WindowsToolbarPill extends StatelessWidget {
+  const _WindowsToolbarPill({
+    required this.softwareRender,
+    required this.onReload,
+    required this.onToggleSoftwareRender,
+  });
+
+  final bool softwareRender;
+  final VoidCallback onReload;
+  final VoidCallback onToggleSoftwareRender;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xCC111214),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: softwareRender
+                ? vecnaBrandBlue.withValues(alpha: 0.7)
+                : const Color(0xFF2B2D31),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(8),
+              ),
+              onTap: onReload,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Icon(
+                  Icons.refresh_rounded,
+                  size: 15,
+                  color: vecnaText,
+                ),
+              ),
+            ),
+            Container(width: 1, height: 16, color: const Color(0xFF2B2D31)),
+            InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(8),
+              ),
+              onTap: onToggleSoftwareRender,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                child: Text(
+                  softwareRender ? 'SW GPU: ON' : 'Fix Blank',
+                  style: TextStyle(
+                    color: softwareRender
+                        ? const Color(0xFF8AB4FF)
+                        : vecnaMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _WebBanner extends StatelessWidget {
   const _WebBanner({
     required this.icon,
@@ -331,6 +623,8 @@ class _WebBanner extends StatelessWidget {
     required this.text,
     required this.actionLabel,
     required this.onAction,
+    this.secondaryLabel,
+    this.onSecondaryAction,
   });
 
   final IconData icon;
@@ -338,6 +632,8 @@ class _WebBanner extends StatelessWidget {
   final String text;
   final String actionLabel;
   final VoidCallback onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -365,6 +661,11 @@ class _WebBanner extends StatelessWidget {
                 ),
               ),
             ),
+            if (secondaryLabel != null && onSecondaryAction != null)
+              TextButton(
+                onPressed: onSecondaryAction,
+                child: Text(secondaryLabel!),
+              ),
             TextButton(
               onPressed: onAction,
               child: Text(actionLabel),
