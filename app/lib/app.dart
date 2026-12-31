@@ -36,6 +36,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
   String? _token;
   List<CustomSet> _customSets = <CustomSet>[];
   UpdateInfo? _updateInfo;
+  Timer? _updatePollTimer;
   bool _booting = true;
   bool _hasPin = false;
   bool _unlocked = true;
@@ -48,10 +49,15 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _restoreToken();
+    _updatePollTimer = Timer.periodic(
+      const Duration(seconds: 90),
+      (_) => _recheckUpdate(),
+    );
   }
 
   @override
   void dispose() {
+    _updatePollTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -94,7 +100,11 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
   Future<void> _recheckUpdate() async {
     final updateInfo = await _updateService.checkForUpdate();
     if (!mounted) return;
-    setState(() => _updateInfo = updateInfo);
+    if (_updateInfo?.latestBuild != updateInfo.latestBuild ||
+        _updateInfo?.minRequiredBuild != updateInfo.minRequiredBuild ||
+        _updateInfo?.isMandatory != updateInfo.isMandatory) {
+      setState(() => _updateInfo = updateInfo);
+    }
   }
 
   Future<void> _reloadPinState() async {

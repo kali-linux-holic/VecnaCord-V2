@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const String kCurrentVersion = '2.1.5';
-const int kCurrentBuildNumber = 17;
+const String kCurrentVersion = '2.1.6';
+const int kCurrentBuildNumber = 18;
 
-const String kVersionManifestUrl =
-    'https://raw.githubusercontent.com/kali-linux-holic/VecnaCord-V2/main/version.json';
+const String kVersionManifestUrl = 'https://vecna-cord.bond/version.json';
+const List<String> kVersionManifestUrls = <String>[
+  'https://vecna-cord.bond/version.json',
+  'https://raw.githubusercontent.com/kali-linux-holic/VecnaCord-V2/main/version.json',
+];
 
 class UpdateInfo {
   const UpdateInfo({
@@ -70,48 +73,50 @@ class UpdateService {
 
   Future<UpdateInfo> checkForUpdate() async {
     final cachedMin = await _readCachedMinBuild();
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-    try {
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final uri = Uri.parse('$kVersionManifestUrl?t=$ts');
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      req.headers.set('Cache-Control', 'no-cache');
-      final res = await req.close().timeout(const Duration(seconds: 6));
-      if (res.statusCode == 200) {
-        final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 6));
-        final decoded = jsonDecode(body);
-        if (decoded is Map<String, dynamic>) {
-          final latestVersion = (decoded['latestVersion'] ?? kCurrentVersion).toString();
-          final latestBuild = (decoded['latestBuild'] is num)
-              ? (decoded['latestBuild'] as num).toInt()
-              : kCurrentBuildNumber;
-          final minReq = (decoded['minRequiredBuild'] is num)
-              ? (decoded['minRequiredBuild'] as num).toInt()
-              : kCurrentBuildNumber;
-          final force = decoded['forceUpdate'] == true;
-          final effectiveMin = force && latestBuild > minReq ? latestBuild : minReq;
-          if (effectiveMin > cachedMin) {
-            await _saveCachedMinBuild(effectiveMin);
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    for (final baseUrl in kVersionManifestUrls) {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      try {
+        final uri = Uri.parse('$baseUrl?t=$ts');
+        final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
+        req.headers.set('Cache-Control', 'no-cache');
+        final res = await req.close().timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200) {
+          final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 12));
+          final decoded = jsonDecode(body);
+          if (decoded is Map<String, dynamic>) {
+            final latestVersion = (decoded['latestVersion'] ?? kCurrentVersion).toString();
+            final latestBuild = (decoded['latestBuild'] is num)
+                ? (decoded['latestBuild'] as num).toInt()
+                : kCurrentBuildNumber;
+            final minReq = (decoded['minRequiredBuild'] is num)
+                ? (decoded['minRequiredBuild'] as num).toInt()
+                : kCurrentBuildNumber;
+            final force = decoded['forceUpdate'] == true;
+            final effectiveMin = force && latestBuild > minReq ? latestBuild : minReq;
+            if (effectiveMin > cachedMin) {
+              await _saveCachedMinBuild(effectiveMin);
+            }
+            return UpdateInfo(
+              latestVersion: latestVersion,
+              latestBuild: latestBuild,
+              minRequiredBuild: effectiveMin > cachedMin ? effectiveMin : cachedMin,
+              forceUpdate: force,
+              notes: (decoded['notes'] ?? '').toString(),
+              windowsInstallerUrl: (decoded['windowsInstallerUrl'] ??
+                      'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe')
+                  .toString(),
+              androidApkUrl: (decoded['androidApkUrl'] ??
+                      'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk')
+                  .toString(),
+              fromCache: false,
+            );
           }
-          return UpdateInfo(
-            latestVersion: latestVersion,
-            latestBuild: latestBuild,
-            minRequiredBuild: effectiveMin > cachedMin ? effectiveMin : cachedMin,
-            forceUpdate: force,
-            notes: (decoded['notes'] ?? '').toString(),
-            windowsInstallerUrl: (decoded['windowsInstallerUrl'] ??
-                    'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe')
-                .toString(),
-            androidApkUrl: (decoded['androidApkUrl'] ??
-                    'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk')
-                .toString(),
-            fromCache: false,
-          );
         }
+      } catch (_) {
+      } finally {
+        client.close(force: true);
       }
-    } catch (_) {
-    } finally {
-      client.close(force: true);
     }
 
     return UpdateInfo(
