@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.2.0",
-  "latestBuild": 22,
-  "minRequiredBuild": 22,
+  "latestVersion": "2.2.1",
+  "latestBuild": 23,
+  "minRequiredBuild": 23,
   "forceUpdate": true,
-  "notes": "Update v2.2.0: Pure Zero-Token native browser session mode across Android & Windows. Removes all token harvesting, Storage.prototype hooks, XHR header traps, and script token injection so Gmail/Passkey logins stay permanently active with zero 401 invalidation.",
+  "notes": "Update v2.2.1: Fix joining Voice Channels, DM Voice Calls, and Group DM Calls on Android by switching DiscordWebView to Desktop Chrome UA & WebRTC mode with runtime mic permission checks, AudioContext gesture unlock, and scaled mobile floating panels.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
