@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const String kCurrentVersion = '2.2.3';
-const int kCurrentBuildNumber = 25;
+const String kCurrentVersion = '2.2.4';
+const int kCurrentBuildNumber = 26;
 
 const String kVersionManifestUrl = 'https://vecna-cord.bond/version.json';
 const List<String> kVersionManifestUrls = <String>[
@@ -71,16 +71,32 @@ class UpdateService {
     } catch (_) {}
   }
 
+  Future<UpdateInfo> cachedFallback() async {
+    final cachedMin = await _readCachedMinBuild();
+    return UpdateInfo(
+      latestVersion: kCurrentVersion,
+      latestBuild: cachedMin > kCurrentBuildNumber ? cachedMin : kCurrentBuildNumber,
+      minRequiredBuild: cachedMin,
+      forceUpdate: cachedMin > kCurrentBuildNumber,
+      notes: 'Update required before using VecnaCord.',
+      windowsInstallerUrl:
+          'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Setup.exe',
+      androidApkUrl:
+          'https://github.com/kali-linux-holic/VecnaCord-V2/releases/latest/download/VecnaCord-Android.apk',
+      fromCache: true,
+    );
+  }
+
   Future<UpdateInfo> checkForUpdate() async {
     final cachedMin = await _readCachedMinBuild();
     final ts = DateTime.now().millisecondsSinceEpoch;
     for (final baseUrl in kVersionManifestUrls) {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
       try {
         final uri = Uri.parse('$baseUrl?t=$ts');
-        final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
+        final req = await client.getUrl(uri).timeout(const Duration(seconds: 5));
         req.headers.set('Cache-Control', 'no-cache');
-        final res = await req.close().timeout(const Duration(seconds: 12));
+        final res = await req.close().timeout(const Duration(seconds: 5));
         if (res.statusCode == 200) {
           final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 12));
           final decoded = jsonDecode(body);

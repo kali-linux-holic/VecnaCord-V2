@@ -93,7 +93,9 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
 
     final sets = await _setsStore.readAll();
     final hasPin = await _lockStore.hasPin();
-    final updateInfo = await _updateService.checkForUpdate();
+    final updateInfo = await _updateService
+        .checkForUpdate()
+        .timeout(const Duration(seconds: 4), onTimeout: () => _updateService.cachedFallback());
 
     if (!mounted) return;
     setState(() {
@@ -105,6 +107,9 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
       _unlocked = !hasPin;
       _booting = false;
     });
+    if (updateInfo.fromCache) {
+      unawaited(Future<void>.delayed(const Duration(seconds: 2), _recheckUpdate));
+    }
   }
 
   Future<void> _recheckUpdate() async {

@@ -38,7 +38,7 @@ class _DiscordShellState extends State<DiscordShell> {
   @override
   Widget build(BuildContext context) {
     final zeroToken = widget.token.isEmpty;
-    final startUrl = (widget.hasWebSession || !zeroToken)
+    final startUrl = (Platform.isWindows || widget.hasWebSession || !zeroToken)
         ? 'https://discord.com/channels/@me'
         : 'https://discord.com/login';
     final webView = DiscordWebView(

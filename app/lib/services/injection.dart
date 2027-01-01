@@ -159,12 +159,13 @@ const String _script = r'''
     } catch (e) {}
   }
 
+  var __passkeyHintDismissed = false;
   function syncLoginPasskeyHint() {
     try {
       var p = (location.pathname || '').toLowerCase();
       var onLogin = p.indexOf('/login') === 0 || p.indexOf('/register') === 0;
       var existing = document.getElementById('vecna-passkey-hint');
-      if (!onLogin || !IS_MOBILE) {
+      if (!onLogin || !IS_MOBILE || __passkeyHintDismissed) {
         if (existing) existing.style.display = 'none';
         return;
       }
@@ -172,12 +173,16 @@ const String _script = r'''
         existing = document.createElement('div');
         existing.id = 'vecna-passkey-hint';
         existing.style.cssText =
-          'position:fixed;left:12px;right:12px;bottom:10px;z-index:2147483640;' +
+          'position:fixed;left:12px;right:12px;top:8px;z-index:2147483640;' +
           'background:rgba(17,18,22,0.94);color:#cbd5e1;border:1px solid rgba(88,101,242,0.55);' +
-          'border-radius:10px;padding:8px 12px;font:600 11.5px/1.35 "Segoe UI",Roboto,sans-serif;' +
-          'text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.45);pointer-events:none;';
+          'border-radius:10px;padding:7px 11px;font:600 11px/1.35 "Segoe UI",Roboto,sans-serif;' +
+          'text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.45);cursor:pointer;';
         existing.textContent =
-          'Android WebView blocks discord.com Passkeys. Sign in with Email + Password, Google, or switch to Desktop Icon above for QR Code.';
+          'Android WebView blocks discord.com Passkeys. Sign in with Email + Password, or tap Desktop Icon above for QR Code (tap to hide).';
+        existing.addEventListener('click', function () {
+          __passkeyHintDismissed = true;
+          existing.style.display = 'none';
+        });
         document.body.appendChild(existing);
       } else if (existing) {
         existing.style.display = 'block';
@@ -2234,7 +2239,7 @@ const String _script = r'''
     if (!fab) return;
     if (settings.fxFabX === null || settings.fxFabY === null) {
       var defX = Math.max(8, window.innerWidth - 66);
-      var defY = Math.max(16, Math.round(window.innerHeight * 0.45) + 62);
+      var defY = Math.max(16, Math.round(window.innerHeight * 0.45) + 70);
       var c0 = clampRectPosition(fab, defX, defY, 50, 50);
       fab.style.left = c0.x + 'px';
       fab.style.top = c0.y + 'px';

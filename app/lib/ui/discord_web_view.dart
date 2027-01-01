@@ -90,19 +90,21 @@ class _DiscordWebViewState extends State<DiscordWebView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!Platform.isAndroid || state != AppLifecycleState.resumed) return;
+    if (!Platform.isAndroid || state != AppLifecycleState.resumed || _firstLoad) {
+      return;
+    }
     final web = _web;
     if (web == null) return;
     unawaited(() async {
       try {
         final ready = await web
             .evaluateJavascript(source: 'document.readyState')
-            .timeout(const Duration(seconds: 2));
+            .timeout(const Duration(seconds: 5));
         if (ready == null || ready.toString().trim().isEmpty) {
           throw StateError('renderer gone');
         }
-      } catch (_) {
-        if (!mounted) return;
+      } catch (e) {
+        if (!mounted || e is TimeoutException) return;
         _web = null;
         setState(() {
           _webError = null;
@@ -571,30 +573,45 @@ class _DiscordWebViewState extends State<DiscordWebView>
               ),
             ),
           if (_firstLoad)
-            Positioned.fill(
-              child: ColoredBox(
-                color: vecnaBg,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: CircularProgressIndicator(strokeWidth: 3),
+            Positioned(
+              left: 14,
+              top: 10,
+              child: IgnorePointer(
+                child: Material(
+                  color: const Color(0xD9111214),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: vecnaBrandBlue.withValues(alpha: 0.45),
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        _envReady
-                            ? 'Loading Discord...'
-                            : 'Starting WebView2 engine...',
-                        style: const TextStyle(
-                          color: vecnaMuted,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Text(
+                          _envReady
+                              ? 'Loading Discord...'
+                              : 'Starting WebView2 engine...',
+                          style: const TextStyle(
+                            color: vecnaText,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
