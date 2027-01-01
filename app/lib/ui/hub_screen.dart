@@ -204,7 +204,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                   Text(
                     widget.customSetsCount > 0
                         ? '${widget.customSetsCount} custom loud sets ready in your draggable panel'
-                        : 'Official Login · Passkey · Ultra-Loud DSP Engine',
+                        : 'Zero-Token Browser Session · Official Discord Login',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: vecnaMuted, fontSize: 13.5),
                   ),
@@ -222,7 +222,7 @@ class _VecnaHubScreenState extends State<VecnaHubScreen> {
                     label: Text(
                       loggedIn
                           ? 'Go to Discord'
-                          : 'Go to Discord (Zero-Token · Passkey)',
+                          : 'Go to Discord (Zero-Token Login)',
                       style: const TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,

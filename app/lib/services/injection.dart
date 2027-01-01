@@ -159,12 +159,39 @@ const String _script = r'''
     } catch (e) {}
   }
 
+  function syncLoginPasskeyHint() {
+    try {
+      var p = (location.pathname || '').toLowerCase();
+      var onLogin = p.indexOf('/login') === 0 || p.indexOf('/register') === 0;
+      var existing = document.getElementById('vecna-passkey-hint');
+      if (!onLogin || !IS_MOBILE) {
+        if (existing) existing.style.display = 'none';
+        return;
+      }
+      if (!existing && document.body) {
+        existing = document.createElement('div');
+        existing.id = 'vecna-passkey-hint';
+        existing.style.cssText =
+          'position:fixed;left:12px;right:12px;bottom:10px;z-index:2147483640;' +
+          'background:rgba(17,18,22,0.94);color:#cbd5e1;border:1px solid rgba(88,101,242,0.55);' +
+          'border-radius:10px;padding:8px 12px;font:600 11.5px/1.35 "Segoe UI",Roboto,sans-serif;' +
+          'text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.45);pointer-events:none;';
+        existing.textContent =
+          'Android WebView blocks discord.com Passkeys. Sign in with Email + Password, Google, or switch to Desktop Icon above for QR Code.';
+        document.body.appendChild(existing);
+      } else if (existing) {
+        existing.style.display = 'block';
+      }
+    } catch (ePk) {}
+  }
+
   function setOverlaysHiddenForLogin(hidden) {
     try {
       var r1 = document.getElementById('vecna-loud-root');
       var r2 = document.getElementById('vecna-fx-root');
       if (r1) r1.style.display = hidden ? 'none' : '';
       if (r2) r2.style.display = hidden ? 'none' : '';
+      syncLoginPasskeyHint();
     } catch (eH) {}
   }
 
@@ -936,21 +963,25 @@ const String _script = r'''
     return { rms: rms, peak: peak, db: db };
   }
 
+  var __vecnaWasMeterActive = false;
   setInterval(function () {
     __vecnaTickCount++;
-    if (settings.lowEndMode && (__vecnaTickCount % 2) === 1) return;
-
     var active = (window.__vecnaInVoice || window.__vecnaPreviewActive) && audio.analyser && audio.ctx;
     if (!active) {
-      var vuIdle = document.getElementById('vc-vu-fill');
-      if (vuIdle) vuIdle.style.width = '0%';
-      if (settings.fxOpen) {
-        var b1 = document.getElementById('vfx-pre-bar'); if (b1) b1.style.width = '0%';
-        var b2 = document.getElementById('vfx-post-bar'); if (b2) b2.style.width = '0%';
-        var b3 = document.getElementById('vfx-out-bar'); if (b3) b3.style.width = '0%';
+      if (__vecnaWasMeterActive) {
+        __vecnaWasMeterActive = false;
+        var vuIdle = document.getElementById('vc-vu-fill');
+        if (vuIdle) vuIdle.style.width = '0%';
+        if (settings.fxOpen) {
+          var b1 = document.getElementById('vfx-pre-bar'); if (b1) b1.style.width = '0%';
+          var b2 = document.getElementById('vfx-post-bar'); if (b2) b2.style.width = '0%';
+          var b3 = document.getElementById('vfx-out-bar'); if (b3) b3.style.width = '0%';
+        }
       }
       return;
     }
+    __vecnaWasMeterActive = true;
+    if (settings.lowEndMode && (__vecnaTickCount % 2) === 1) return;
 
     var postM = measureAnalyser(audio.analyser, audio.gateBuf);
     var db = postM.db;
@@ -1144,8 +1175,9 @@ const String _script = r'''
 
   function unlockAudioOnGesture() {
     try {
-      if (audio.ctx && audio.ctx.state === 'suspended') {
-        audio.ctx.resume().catch(function () {});
+      var ctx = getCtx();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(function () {});
       }
     } catch (eU) {}
   }

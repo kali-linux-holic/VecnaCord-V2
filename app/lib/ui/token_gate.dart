@@ -285,9 +285,9 @@ class _TokenGateState extends State<TokenGate> {
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Recommended: Use "Go to Discord (Zero-Token)" on the main screen for '
-                            'Gmail/Passkey logins. Discord often invalidates script-injected tokens; '
-                            'only use raw tokens as a legacy fallback.',
+                            'Recommended: Use "Go to Discord (Zero-Token Login)" on the main screen '
+                            'with Email + Password or QR Code. Android system WebView blocks discord.com Passkeys, '
+                            'and Discord often invalidates script-injected tokens.',
                             style: TextStyle(
                               color: vecnaMuted,
                               fontSize: 12.5,

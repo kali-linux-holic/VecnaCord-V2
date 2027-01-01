@@ -23,6 +23,7 @@ class DiscordWebView extends StatefulWidget {
     this.customSets = const <Map<String, dynamic>>[],
     this.initialLoudSettings,
     this.exitAppOnRootBack = false,
+    this.forceDesktopMode = false,
     this.onControllerReady,
     this.onSessionToken,
     this.onWebSessionActive,
@@ -34,6 +35,7 @@ class DiscordWebView extends StatefulWidget {
   final List<Map<String, dynamic>> customSets;
   final Map<String, dynamic>? initialLoudSettings;
   final bool exitAppOnRootBack;
+  final bool forceDesktopMode;
   final ValueChanged<InAppWebViewController>? onControllerReady;
   final ValueChanged<String>? onSessionToken;
   final VoidCallback? onWebSessionActive;
@@ -42,12 +44,14 @@ class DiscordWebView extends StatefulWidget {
   State<DiscordWebView> createState() => _DiscordWebViewState();
 }
 
-class _DiscordWebViewState extends State<DiscordWebView> {
+class _DiscordWebViewState extends State<DiscordWebView>
+    with WidgetsBindingObserver {
   InAppWebViewController? _web;
   WebViewEnvironment? _windowsEnv;
   bool _envReady = !Platform.isWindows;
   bool _softwareRender = WindowsWebViewManager.isSoftwareRenderPreferred();
   int _webViewGeneration = 0;
+  int _rendererRecoverCount = 0;
 
   bool _firstLoad = true;
   bool _stalled = false;
@@ -55,10 +59,12 @@ class _DiscordWebViewState extends State<DiscordWebView> {
   bool _loggingOut = false;
   String? _webError;
   Timer? _loadWatchdog;
+  Timer? _revealTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _prepareMicrophone();
     if (Platform.isWindows) {
       _initWindowsEnvironment(softwareRender: _softwareRender);
@@ -68,16 +74,68 @@ class _DiscordWebViewState extends State<DiscordWebView> {
   }
 
   @override
+  void didUpdateWidget(covariant DiscordWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.forceDesktopMode != oldWidget.forceDesktopMode) {
+      _web = null;
+      setState(() {
+        _firstLoad = true;
+        _stalled = false;
+        _webError = null;
+        _webViewGeneration++;
+      });
+      _armLoadWatchdog();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Platform.isAndroid || state != AppLifecycleState.resumed) return;
+    final web = _web;
+    if (web == null) return;
+    unawaited(() async {
+      try {
+        final ready = await web
+            .evaluateJavascript(source: 'document.readyState')
+            .timeout(const Duration(seconds: 2));
+        if (ready == null || ready.toString().trim().isEmpty) {
+          throw StateError('renderer gone');
+        }
+      } catch (_) {
+        if (!mounted) return;
+        _web = null;
+        setState(() {
+          _webError = null;
+          _firstLoad = true;
+          _webViewGeneration++;
+        });
+        _armLoadWatchdog();
+      }
+    }());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _loadWatchdog?.cancel();
+    _revealTimer?.cancel();
     super.dispose();
   }
 
   void _armLoadWatchdog() {
     _loadWatchdog?.cancel();
-    _loadWatchdog = Timer(const Duration(seconds: 10), () {
+    _revealTimer?.cancel();
+    // Never keep users trapped behind the dark loading cover on low-end phones.
+    _revealTimer = Timer(const Duration(milliseconds: 3500), () {
       if (!mounted || !_firstLoad) return;
-      setState(() => _stalled = true);
+      setState(() => _firstLoad = false);
+    });
+    _loadWatchdog = Timer(const Duration(seconds: 12), () {
+      if (!mounted) return;
+      setState(() {
+        _firstLoad = false;
+        if (_webError == null) _stalled = true;
+      });
     });
   }
 
@@ -114,10 +172,21 @@ class _DiscordWebViewState extends State<DiscordWebView> {
   }
 
   Future<void> _switchRenderMode(bool softwareRender) async {
-    if (!Platform.isWindows) return;
-    await WindowsWebViewManager.setSoftwareRenderPreferred(softwareRender);
+    if (Platform.isWindows) {
+      await WindowsWebViewManager.setSoftwareRenderPreferred(softwareRender);
+      _web = null;
+      await _initWindowsEnvironment(softwareRender: softwareRender);
+      return;
+    }
     _web = null;
-    await _initWindowsEnvironment(softwareRender: softwareRender);
+    setState(() {
+      _softwareRender = softwareRender;
+      _firstLoad = true;
+      _stalled = false;
+      _webError = null;
+      _webViewGeneration++;
+    });
+    _armLoadWatchdog();
   }
 
   Future<void> _prepareMicrophone() async {
@@ -263,7 +332,10 @@ class _DiscordWebViewState extends State<DiscordWebView> {
 
   @override
   Widget build(BuildContext context) {
-    final androidUserAgent = Platform.isAndroid ? kDesktopChromeUserAgent : null;
+    final useDesktopUa = Platform.isAndroid && widget.forceDesktopMode;
+    final androidUserAgent = Platform.isAndroid
+        ? (useDesktopUa ? kDesktopChromeUserAgent : kAndroidChromeUserAgent)
+        : null;
 
     return PopScope(
       canPop: false,
@@ -276,7 +348,9 @@ class _DiscordWebViewState extends State<DiscordWebView> {
           if (_envReady && _webError == null)
             Positioned.fill(
               child: InAppWebView(
-                key: ValueKey('discord_wv_${_softwareRender}_$_webViewGeneration'),
+                key: ValueKey(
+                  'discord_wv_${_softwareRender}_${widget.forceDesktopMode}_$_webViewGeneration',
+                ),
                 webViewEnvironment: Platform.isWindows ? _windowsEnv : null,
                 initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
                 initialSettings: InAppWebViewSettings(
@@ -288,12 +362,15 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                   javaScriptCanOpenWindowsAutomatically: true,
                   supportMultipleWindows: true,
                   useHybridComposition: true,
-                  useWideViewPort: false,
-                  loadWithOverviewMode: false,
-                  supportZoom: true,
-                  builtInZoomControls: Platform.isAndroid,
+                  hardwareAcceleration: !_softwareRender,
+                  useWideViewPort: useDesktopUa,
+                  loadWithOverviewMode: useDesktopUa,
+                  supportZoom: useDesktopUa,
+                  builtInZoomControls: useDesktopUa,
                   displayZoomControls: false,
-                  preferredContentMode: UserPreferredContentMode.RECOMMENDED,
+                  preferredContentMode: useDesktopUa
+                      ? UserPreferredContentMode.DESKTOP
+                      : UserPreferredContentMode.RECOMMENDED,
                   // Disable CDP Fetch.requestPaused interception on Windows so
                   // redirects, iframes, and Service Workers never deadlock.
                   useShouldOverrideUrlLoading: Platform.isAndroid,
@@ -411,22 +488,27 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                 },
                 onProgressChanged: (controller, progress) {
                   if (!mounted) return;
-                  if (progress >= 90 && _firstLoad) {
-                    _loadWatchdog?.cancel();
+                  if (progress >= 35 && _firstLoad) {
+                    _revealTimer?.cancel();
                     setState(() {
                       _firstLoad = false;
-                      _stalled = false;
                       _webError = null;
                     });
+                  }
+                  if (progress >= 90) {
+                    _loadWatchdog?.cancel();
+                    if (_stalled) setState(() => _stalled = false);
                   }
                 },
                 onLoadStop: (controller, url) async {
                   _loadWatchdog?.cancel();
+                  _revealTimer?.cancel();
                   if (!mounted) return;
                   setState(() {
                     _firstLoad = false;
                     _stalled = false;
                     _webError = null;
+                    _rendererRecoverCount = 0;
                   });
                   if (url != null && _isDiscordOrigin(url.host)) {
                     final path = url.path.toLowerCase();
@@ -463,11 +545,24 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                 onRenderProcessGone: (controller, detail) {
                   if (!mounted) return;
                   _loadWatchdog?.cancel();
+                  _revealTimer?.cancel();
+                  if (_rendererRecoverCount < 2) {
+                    _rendererRecoverCount++;
+                    _web = null;
+                    setState(() {
+                      _firstLoad = true;
+                      _stalled = false;
+                      _webError = null;
+                      _webViewGeneration++;
+                    });
+                    _armLoadWatchdog();
+                    return;
+                  }
                   setState(() {
                     _firstLoad = false;
                     _stalled = false;
                     _webError =
-                        'WebView renderer stopped. Retry or switch to Software Render mode.';
+                        'WebView renderer stopped on low memory. Tap SW Mode or Retry.';
                   });
                 },
                 onConsoleMessage: (controller, message) {
@@ -523,19 +618,12 @@ class _DiscordWebViewState extends State<DiscordWebView> {
               child: _WebBanner(
                 icon: Icons.hourglass_bottom_rounded,
                 color: vecnaBrandBlue,
-                text: Platform.isWindows
-                    ? 'Discord is taking longer than expected or rendering blank? Try Reload or Fix Blank.'
-                    : 'Discord is taking longer than expected to load.',
-                actionLabel: Platform.isWindows ? 'Fix Blank' : 'Reload',
-                onAction: () {
-                  if (Platform.isWindows) {
-                    _switchRenderMode(!_softwareRender);
-                  } else {
-                    _reloadPage();
-                  }
-                },
-                secondaryLabel: Platform.isWindows ? 'Reload' : null,
-                onSecondaryAction: Platform.isWindows ? _reloadPage : null,
+                text:
+                    'Discord is taking longer than expected or rendering blank? Try Reload or Fix Blank.',
+                actionLabel: 'Fix Blank',
+                onAction: () => _switchRenderMode(!_softwareRender),
+                secondaryLabel: 'Reload',
+                onSecondaryAction: _reloadPage,
               ),
             ),
           if (_webError != null)
@@ -549,12 +637,8 @@ class _DiscordWebViewState extends State<DiscordWebView> {
                 text: 'Discord load error: $_webError',
                 actionLabel: 'Retry',
                 onAction: _reloadPage,
-                secondaryLabel: Platform.isWindows
-                    ? (_softwareRender ? 'HW Mode' : 'SW Mode')
-                    : null,
-                onSecondaryAction: Platform.isWindows
-                    ? () => _switchRenderMode(!_softwareRender)
-                    : null,
+                secondaryLabel: _softwareRender ? 'HW Mode' : 'SW Mode',
+                onSecondaryAction: () => _switchRenderMode(!_softwareRender),
               ),
             ),
           if (_micDenied)

@@ -261,6 +261,7 @@ class _VecnaCordAppState extends State<VecnaCordApp> with WidgetsBindingObserver
                         )
                       : DiscordShell(
                           token: _token ?? '',
+                          hasWebSession: _hasWebSession,
                           onLogout: _logout,
                           customSets: setsJson,
                           onWebSessionActive: _onWebSessionActive,

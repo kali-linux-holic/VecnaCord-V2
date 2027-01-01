@@ -12,6 +12,7 @@ class DiscordShell extends StatefulWidget {
     super.key,
     required this.token,
     required this.onLogout,
+    this.hasWebSession = false,
     this.customSets = const <Map<String, dynamic>>[],
     this.onSessionToken,
     this.onWebSessionActive,
@@ -20,6 +21,7 @@ class DiscordShell extends StatefulWidget {
 
   final String token;
   final Future<void> Function() onLogout;
+  final bool hasWebSession;
   final List<Map<String, dynamic>> customSets;
   final ValueChanged<String>? onSessionToken;
   final VoidCallback? onWebSessionActive;
@@ -31,16 +33,21 @@ class DiscordShell extends StatefulWidget {
 
 class _DiscordShellState extends State<DiscordShell> {
   InAppWebViewController? _web;
+  bool _desktopMode = false;
 
   @override
   Widget build(BuildContext context) {
     final zeroToken = widget.token.isEmpty;
+    final startUrl = (widget.hasWebSession || !zeroToken)
+        ? 'https://discord.com/channels/@me'
+        : 'https://discord.com/login';
     final webView = DiscordWebView(
       token: widget.token,
-      initialUrl: 'https://discord.com/channels/@me',
+      initialUrl: startUrl,
       onLogout: widget.onLogout,
       customSets: widget.customSets,
       exitAppOnRootBack: widget.onBackToHub == null,
+      forceDesktopMode: _desktopMode,
       onControllerReady: (c) => _web = c,
       onSessionToken: widget.onSessionToken,
       onWebSessionActive: widget.onWebSessionActive,
@@ -54,7 +61,7 @@ class _DiscordShellState extends State<DiscordShell> {
             children: [
               Container(
                 height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: const BoxDecoration(
                   color: vecnaSurface,
                   border: Border(
@@ -68,14 +75,14 @@ class _DiscordShellState extends State<DiscordShell> {
                         onPressed: widget.onBackToHub,
                         style: TextButton.styleFrom(
                           foregroundColor: const Color(0xFFF3C4CB),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
                           minimumSize: const Size(0, 34),
                         ),
                         icon: const Icon(Icons.arrow_back_rounded, size: 16),
                         label: const Text(
                           'Sets Hub',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -84,7 +91,7 @@ class _DiscordShellState extends State<DiscordShell> {
                     if (zeroToken)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
+                            horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
                           color: vecnaGreen.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(99),
@@ -96,19 +103,34 @@ class _DiscordShellState extends State<DiscordShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.verified_user_rounded,
-                                size: 12, color: vecnaGreen),
+                                size: 11, color: vecnaGreen),
                             SizedBox(width: 4),
                             Text(
                               'Zero-Token',
                               style: TextStyle(
                                 color: vecnaGreen,
-                                fontSize: 10.5,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
                         ),
                       ),
+                    IconButton(
+                      tooltip: _desktopMode
+                          ? 'Mobile Layout (DMs/GCs)'
+                          : 'Desktop View (QR / Wide)',
+                      onPressed: () =>
+                          setState(() => _desktopMode = !_desktopMode),
+                      icon: Icon(
+                        _desktopMode
+                            ? Icons.phone_android_rounded
+                            : Icons.desktop_windows_rounded,
+                        size: 17,
+                        color: _desktopMode ? vecnaBrandBlue : vecnaMuted,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
                     IconButton(
                       tooltip: 'Reload Discord',
                       onPressed: () => _web?.reload(),
