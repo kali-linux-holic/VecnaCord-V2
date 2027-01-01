@@ -1,9 +1,9 @@
 {
-  "latestVersion": "2.2.2",
-  "latestBuild": 24,
-  "minRequiredBuild": 24,
+  "latestVersion": "2.2.4",
+  "latestBuild": 26,
+  "minRequiredBuild": 26,
   "forceUpdate": true,
-  "notes": "Update v2.2.2: Restore 1:1 mobile DM, Group DM, and channel touch layout while keeping Desktop WebRTC UA for in-browser Voice Channel, DM VC, and GC VC joining.",
+  "notes": "Update v2.2.4: Deep stability fixes for both Phone & PC - fixed DM/GC/Channel taps on mobile, removed startup & WebView black/white screen freezes, added Software Render fallback + renderer auto-recovery, and clarified Android Passkey OS limits.",
   "windowsInstallerUrl": "https://vecna-cord.bond/downloads/VecnaCord-Setup.exe",
   "androidApkUrl": "https://vecna-cord.bond/downloads/VecnaCord-Android.apk"
 }
